@@ -5,7 +5,7 @@
 
 import type { Lead } from "@/lib/cms/discovery/repository";
 import { usableNotice } from "@/lib/cms/discovery/notice";
-import { deadlineOf, nonRecruitment, NON_RECRUITMENT_LABEL, updateKind, UPDATE_KIND_LABEL, type DeadlineFact } from "@/lib/cms/discovery/lead-facts";
+import { leadDeadline, nonRecruitment, NON_RECRUITMENT_LABEL, updateKind, UPDATE_KIND_LABEL, type DeadlineFact } from "@/lib/cms/discovery/lead-facts";
 
 export type Tone = "green" | "amber" | "red" | "muted" | "accent";
 
@@ -16,6 +16,11 @@ export function safeHref(url: string | null | undefined): string | null {
     const u = new URL(url);
     return u.protocol === "https:" || u.protocol === "http:" ? u.toString() : null;
   } catch { return null; }
+}
+
+/** CMS organisations a title fits equally, as "Name (id) or Name (id)" (C1). */
+export function unclearList(orgs: Array<{ id: string; name: string }>): string {
+  return orgs.map((o) => (o.name && o.name !== o.id ? `${o.name} (${o.id})` : o.id)).join(" or ");
 }
 
 export function classify(lead: Lead): { label: string; tone: Tone } {
@@ -29,7 +34,7 @@ export function classify(lead: Lead): { label: string; tone: Tone } {
     case "DUPLICATE": return { label: "Duplicate of a CMS job", tone: "muted" };
     case "STRONG": return { label: "Strong match to a CMS job", tone: "accent" };
     case "POSSIBLE": return { label: "Possible match — choose the job", tone: "amber" };
-    case "UNRESOLVED": return { label: lead.organizationName ? "New job · organisation not in the CMS" : "New job · organisation not recognised", tone: "amber" };
+    case "UNRESOLVED": return { label: lead.organizationUnclear?.length ? "New job · organisation unclear" : lead.organizationName ? "New job · organisation not in the CMS" : "New job · organisation not recognised", tone: "amber" };
     default: return { label: "New job", tone: "green" };
   }
 }
@@ -41,14 +46,20 @@ export function attention(lead: Lead): string[] {
   if (not === "ELIGIBILITY_EXAM") out.push("A standalone eligibility exam (such as UGC NET, CTET, a TET or SET, GATE): it qualifies candidates and recruits no one. Kept here as found; dismiss it if it is not wanted.");
   else if (not === "ACADEMIC") out.push("A university's own exam, timetable or result for its students: it recruits no one. Kept here as found; dismiss it if it is not wanted.");
   else if (not === "ADMISSION") out.push("An admission or entrance test: it recruits no one. Kept here as found; dismiss it if it is not wanted.");
+  else if (not === "SCHOLARSHIP") out.push("A scholarship for students: it recruits no one. Kept here as found; dismiss it if it is not wanted.");
   else if (not === "COURSE_EXAM") out.push("A course's own certificate exam (such as NIELIT CCC or O Level): it recruits no one. Kept here as found; dismiss it if it is not wanted.");
-  // A body named by name only has no ID here: the title says who it is, the CMS has no such organisation yet.
-  if (!lead.organizationId) out.push(lead.organizationName
+  // A body named by name only has no ID here: the title says who it is, the CMS has no such organisation yet. A body
+  // the CMS holds under several IDs is said to be unclear, with all of them, and none is chosen (C1).
+  if (!lead.organizationId && lead.organizationUnclear?.length) out.push(`The title fits ${lead.organizationUnclear.length} CMS organisations equally (${unclearList(lead.organizationUnclear)}): none was chosen. Check who is recruiting and choose the organisation in Smart intake.`);
+  else if (!lead.organizationId) out.push(lead.organizationName
     ? `The title names ${lead.organizationName}, which is not an organisation in the CMS yet: check who is recruiting.`
     : "The organisation was not recognised: check who is recruiting.");
   const d = deadline(lead);
   if (d.state === "LAST_DATE_PASSED") out.push(`Last date passed: ${d.why}.`);
-  else if (d.state === "UNKNOWN" && lead.kind === "NEW" && !not) out.push("No last date was printed with it on the portals: check the notice.");
+  else if (d.state === "UNKNOWN" && lead.sources.some((s) => s.rowDateConflict?.length)) {
+    const dates = [...new Set(lead.sources.flatMap((s) => s.rowDateConflict ?? []))].sort();
+    out.push(`Its rows on a portal print different last dates (${dates.join(", ")}): none is taken; check the notice.`);
+  } else if (d.state === "UNKNOWN" && lead.kind === "NEW" && !not) out.push("No last date was printed with it on the portals: check the notice.");
   if (lead.match.kind === "POSSIBLE") out.push(lead.match.reason ? `Possible match: ${lead.match.reason}.` : "It may be a job already in the CMS.");
   if (lead.relatedLeads.length) out.push(`${lead.relatedLeads.length} other lead${lead.relatedLeads.length === 1 ? "" : "s"} may be the same recruitment (titles alike, not merged).`);
   if (!lead.notificationNumber) out.push("No notice number was printed with it.");
@@ -77,7 +88,7 @@ export function updateType(title: string): string {
 
 /** Whether the last date the portals print for this lead has passed; from its own titles only, never a neighbour row's. */
 export function deadline(lead: Pick<Lead, "kind" | "title" | "sources">, today?: string): DeadlineFact {
-  return deadlineOf(lead.kind, [lead.title, ...lead.sources.map((s) => s.titleSeen)], today);
+  return leadDeadline(lead, today);
 }
 
 // ── D2: what became of a lead ──

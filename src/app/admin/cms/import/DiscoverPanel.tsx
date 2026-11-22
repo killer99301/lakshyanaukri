@@ -6,6 +6,7 @@
 // Smart intake on that job. Nothing is saved here.
 
 import { useState } from "react";
+import { NON_RECRUITMENT_LABEL, type NonRecruitment } from "@/lib/cms/discovery/lead-facts";
 import Link from "next/link";
 import { C, PANEL, badge, inputStyle, labelStyle, quietBtn } from "./ui";
 
@@ -18,6 +19,12 @@ export interface FoundJob {
   organizationId?: string; organizationName?: string; notificationNumber?: string;
   /** CMS bodies the title fits equally well: none chosen. */
   organizationUnclear?: string[];
+  /** Their CMS IDs, in the same order (C1). */
+  organizationUnclearIds?: string[];
+  /** C2: the different last dates this link's rows print; none is chosen. */
+  lastDateConflict?: string[];
+  /** Why it recruits no one, read as the inbox reads it (C4). */
+  nonRecruitment?: NonRecruitment;
   /** How it compares with the CMS's jobs, as the portal collector matches its leads. */
   match?: string; matchReason?: string | null;
   maybe: Array<{ id: string; title: string; kind?: string; reason?: string }>;
@@ -33,7 +40,8 @@ const MONTH = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "O
 const day = (iso: string) => { const [y, m, d] = iso.split("-"); return `${Number(d)} ${MONTH[Number(m) - 1]} ${y}`; };
 
 /** Applications, by the last date the portal's row gives: never "closed" for certain, since dates get extended. */
-export function applicationsLine(f: Pick<FoundJob, "lastDate" | "applications" | "date">): { text: string; tone: "ok" | "warn" | "muted" } {
+export function applicationsLine(f: Pick<FoundJob, "lastDate" | "applications" | "date" | "lastDateConflict">): { text: string; tone: "ok" | "warn" | "muted" } {
+  if (f.lastDateConflict?.length) return { text: `Its rows on the page print different last dates (${f.lastDateConflict.map(day).join(", ")}): none is taken; check the notice`, tone: "warn" };
   if (f.lastDate && f.applications === "LAST_DATE_PASSED") return { text: `Last date ${day(f.lastDate)} has passed — closed unless it was extended; check the official site`, tone: "warn" };
   if (f.lastDate) return { text: `Last date ${day(f.lastDate)} (as the portal gives it)`, tone: "ok" };
   return { text: f.date ? `No last date given (date shown: ${day(f.date)})` : "No last date given", tone: "muted" };
@@ -95,19 +103,26 @@ export function DiscoverPanel({ onPick }: { onPick: (job: FoundJob) => void }) {
 }
 
 
+/** The CMS organisations a title fits equally, with their IDs when known: "Name (id) or Name (id)" (C1). */
+function unclearNames(f: Pick<FoundJob, "organizationUnclear" | "organizationUnclearIds">): string {
+  return (f.organizationUnclear ?? []).map((n, k) => { const id = f.organizationUnclearIds?.[k]; return id && id !== n ? `${n} (${id})` : n; }).join(" or ");
+}
+
 /** One listing as found: what it is, its last date, and how it compares with the CMS's jobs. */
 export function FoundRow({ f, onPick }: { f: FoundJob; onPick: (job: FoundJob) => void }) {
   return (
     <div data-found-job style={{ display: "flex", gap: 10, alignItems: "flex-start", borderTop: `1px solid ${C.border}`, paddingTop: 6, flexWrap: "wrap" }}>
       {f.eligibilityExam
         ? <span data-eligibility-exam style={badge(C.muted)}>{f.kind === "UPDATE" ? "Eligibility exam update — not a recruitment" : "Eligibility exam — not a recruitment"}</span>
+        : f.nonRecruitment
+        ? <span data-non-recruitment={f.nonRecruitment} style={badge(C.muted)}>{NON_RECRUITMENT_LABEL[f.nonRecruitment]}</span>
         : <span style={badge(f.kind === "NEW" ? C.green : C.amber)}>{f.kind === "NEW" ? "Recruitment" : "Update"}</span>}
       <div style={{ flex: "1 1 360px", minWidth: 0 }}>
         <a href={f.url} target="_blank" rel="noopener noreferrer" style={{ color: C.text, textDecoration: "none" }}>{f.title}</a>
         <div style={{ color: C.muted, fontSize: 11 }}>
           {new URL(f.url).host}{f.official ? " · the body's own site" : " · portal or news site: research only"}
-          {f.organizationName && f.organizationUnclear?.length ? ` · ${f.organizationName} · organisation unclear: held under ${f.organizationUnclear.length} CMS organisations (${f.organizationUnclear.join(" or ")}), none chosen`
-            : f.organizationName ? ` · ${f.organizationName}` : f.organizationUnclear?.length ? ` · organisation unclear: ${f.organizationUnclear.join(" or ")}` : " · organisation not recognised"}{f.notificationNumber ? ` · notice ${f.notificationNumber}` : ""}
+          {f.organizationUnclear?.length ? ` · organisation unclear — held under ${f.organizationUnclear.length} CMS organisations (${unclearNames(f)}): none chosen`
+            : f.organizationName ? ` · ${f.organizationName}` : " · organisation not recognised"}{f.notificationNumber ? ` · notice ${f.notificationNumber}` : ""}
         </div>
         {(() => { const a = applicationsLine(f); return (
           <div data-found-applications={f.applications ?? "UNKNOWN"} style={{ color: a.tone === "warn" ? C.amber : C.muted, fontSize: 11 }}>{a.text}</div>
@@ -143,7 +158,8 @@ export function FoundRow({ f, onPick }: { f: FoundJob; onPick: (job: FoundJob) =
           );
         })()}
       </div>
-      <button onClick={() => onPick(f)} style={{ ...quietBtn, padding: "2px 8px" }}>Smart intake →</button>
+      {/* C5: each button says which item it opens, for screen readers and voice control (the visible words stay). */}
+      <button onClick={() => onPick(f)} aria-label={`Open “${f.title}” in Smart intake`} style={{ ...quietBtn, padding: "2px 8px" }}>Smart intake →</button>
     </div>
   );
 }

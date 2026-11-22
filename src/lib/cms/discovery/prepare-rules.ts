@@ -8,7 +8,7 @@
 // already is, a recruitment (D1), and its last date not passed.
 
 import type { Lead } from "@/lib/cms/discovery/repository";
-import { deadlineOf, nonRecruitment } from "@/lib/cms/discovery/lead-facts";
+import { leadDeadline, nonRecruitment } from "@/lib/cms/discovery/lead-facts";
 
 /** The owner's limits (D3 decision 2). */
 export const PREPARE_LIMITS = {
@@ -75,7 +75,7 @@ export function eligibility(lead: Lead, ctx: { today: string; preparations: Prep
   if (lead.status !== "NEW" && lead.status !== "NEEDS_SOURCE") return no("NOT_NEW");
   if (confirmed) return no("OUTCOME_CONFIRMED");
   if (nonRecruitment(lead.title)) return no("NOT_A_RECRUITMENT");
-  if (deadlineOf("NEW", [lead.title, ...lead.sources.map((s) => s.titleSeen)], ctx.today).state === "LAST_DATE_PASSED") return no("LAST_DATE_PASSED");
+  if (leadDeadline({ ...lead, kind: "NEW" }, ctx.today).state === "LAST_DATE_PASSED") return no("LAST_DATE_PASSED");
   if (!lead.organizationId) return no("NEEDS_ORGANISATION");
   if (lead.match.kind === "DUPLICATE" || lead.match.kind === "STRONG") return no("ALREADY_A_JOB");
   if (ctx.sourceCount === 0) return no("NO_SOURCES");
@@ -85,7 +85,7 @@ export function eligibility(lead: Lead, ctx: { today: string; preparations: Prep
 /** The order leads are prepared in: nearest known last date, then an official link, then more portals, then oldest. */
 export function priorityOrder(leads: Lead[], today: string): Lead[] {
   const key = (l: Lead) => {
-    const d = deadlineOf(l.kind, [l.title, ...l.sources.map((s) => s.titleSeen)], today);
+    const d = leadDeadline(l, today);
     return {
       date: d.state === "OPEN" && d.lastDate ? d.lastDate : "9999-12-31",
       official: l.sources.some((s) => s.official) ? 0 : 1,

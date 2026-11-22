@@ -7,7 +7,7 @@ import { useState } from "react";
 import Link from "next/link";
 import type { Lead } from "@/lib/cms/discovery/repository";
 import { C, badge, inputStyle, quietBtn } from "../import/ui";
-import { LINK_KIND_LABEL, LINK_ORIGIN_LABEL, STATUS_LABEL, attention, checkUpdatesHref, classify, deadline, handoffUrls, intakeHref, safeHref, updateType, type Tone } from "./lead-view";
+import { LINK_KIND_LABEL, LINK_ORIGIN_LABEL, STATUS_LABEL, attention, checkUpdatesHref, classify, deadline, handoffUrls, intakeHref, safeHref, updateType, type Tone, unclearList } from "./lead-view";
 import type { LeadLink } from "@/lib/cms/discovery/links";
 
 export type ReviewAction = "READY_FOR_REVIEW" | "NEEDS_SOURCE" | "NEEDS_CORRECTION" | "DUPLICATE" | "DISMISS" | "REOPEN" | "CONFIRM_LINK" | "REJECT_LINK" | "REVIVE_LINK" | "PREPARE";
@@ -41,6 +41,7 @@ export function LeadCard({ lead, busy, onAction }: {
       </div>
       <div style={{ color: C.muted }}>
         {lead.organizationId ? <>Organisation: <b style={{ color: C.text }}>{lead.organizationName ?? lead.organizationId}</b></>
+          : lead.organizationUnclear?.length ? <span data-lead-org-unclear style={{ color: C.amber }}>Organisation unclear — held under {lead.organizationUnclear.length} CMS organisations ({unclearList(lead.organizationUnclear)}): none chosen</span>
           : lead.organizationName ? <span data-lead-named-body style={{ color: C.amber }}>Named in the title: <b>{lead.organizationName}</b> (not an organisation in the CMS)</span>
           : <span style={{ color: C.amber }}>Organisation not recognised</span>}
         {lead.notificationNumber ? <> · Notice <b style={{ color: C.text }}>{lead.notificationNumber}</b></> : null}

@@ -45,6 +45,12 @@ export interface ExtractedLink {
   nearbyDate?: string;   // ISO date found near this link (may be a neighbouring row's)
   /** The text right after the link in its own row: up to the next link or the row's end. */
   after?: string;
+  /**
+   * Where that text stopped: at the row's end ("ROW_END": a closing or opening block, a line break, or the end of the
+   * page), at the next link in the same block ("NEXT_LINK": what follows may be the next item's own words), or at the
+   * 400-character limit ("LIMIT"). Only ROW_END text is the item's own beyond doubt (C2, 22 Nov 2026).
+   */
+  afterEnds?: "ROW_END" | "NEXT_LINK" | "LIMIT";
   pdfUrl?: string;       // PDF URL (href itself or adjacent href ending in .pdf)
 }
 
@@ -127,8 +133,10 @@ export function extractLinks(html: string, baseUrl: string): ExtractedLink[] {
     const rest = html.slice(m.index + m[0].length, m.index + m[0].length + 400);
     const end = rest.search(/<a\b|<\/(?:li|tr|p|div|td|h\d)>|<br\s*\/?>|<(?:li|tr|p|div)\b/i);
     const after = stripTags(end >= 0 ? rest.slice(0, end) : rest).replace(/\s+/g, " ").trim().slice(0, 200);
+    const afterEnds: ExtractedLink["afterEnds"] = end >= 0 ? (/^<a\b/i.test(rest.slice(end)) ? "NEXT_LINK" : "ROW_END")
+      : m.index + m[0].length + 400 >= html.length ? "ROW_END" : "LIMIT";
 
-    results.push({ text, href, nearbyDate, pdfUrl, ...(after ? { after } : {}) });
+    results.push({ text, href, nearbyDate, pdfUrl, ...(after ? { after, afterEnds } : {}) });
   }
 
   return results;

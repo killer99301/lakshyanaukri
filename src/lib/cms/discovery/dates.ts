@@ -22,13 +22,46 @@ export function firstDate(text: string): string | undefined {
   }
   return undefined;
 }
-/** The date a "Last Date" label gives ("Last Date : 13/11/2026", "Last Date Extended to 20/11/2026"); none for "Last Date : District Wise". */
-export function labelledLastDate(text: string): string | undefined {
-  const m = /\blast\s+date\b(.{0,40})/i.exec(text);
-  if (!m) return undefined;
-  // The date must come straight after the label, not after other words ("Last Date : District Wise, posted 05/11/2026").
-  if (!/^[\s:\-–|]*(?:(?:is|extended|extend|revised|now)\b[\s:\-–]*)*(?:(?:to|till|upto|up to)\b[\s:\-–]*)?\d/i.test(m[1])) return undefined;
-  return firstDate(m[1]);
+/**
+ * Every date a "Last Date" label gives in a text, in order ("Last Date : 13/11/2026", "Last Date Extended to
+ * 20/11/2026"); none for "Last Date : District Wise". Each label is read only up to the next label, so "Last Date
+ * Extended Last Date : 31/12/2099" gives 31/12/2099 (C3, 22 Nov 2026). Only "Last Date" labels count: an exam,
+ * admit-card or posting date is never read as one.
+ */
+export function labelledLastDates(text: string | null | undefined): string[] {
+  const out: string[] = [];
+  if (!text) return out;
+  const labels = [...text.matchAll(/\blast\s+date\b/gi)];
+  for (const [i, m] of labels.entries()) {
+    const start = m.index! + m[0].length;
+    const stop = Math.min(start + 40, labels[i + 1]?.index ?? text.length);
+    const rest = text.slice(start, stop);
+    // The date must come straight after the label, not after other words ("Last Date : District Wise, posted 05/11/2026").
+    if (!/^[\s:\-–|]*(?:(?:is|extended|extend|revised|now)\b[\s:\-–]*)*(?:(?:to|till|upto|up to)\b[\s:\-–]*)?\d/i.test(rest)) continue;
+    const d = firstDate(rest);
+    if (d) out.push(d);
+  }
+  return out;
+}
+
+/**
+ * The date a text's "Last Date" labels give, when they agree. Labels that give different dates ("Last Date :
+ * 10/11/2026 … Last Date : 20/11/2026") are not resolved here: no date (C3: never resolved silently).
+ */
+export function labelledLastDate(text: string | null | undefined): string | undefined {
+  const dates = [...new Set(labelledLastDates(text))];
+  return dates.length === 1 ? dates[0] : undefined;
+}
+
+/**
+ * The last date a listing item's own row gives (C2): its link text first; then the text after the link, only when
+ * that text is the item's own beyond doubt (it ran to the row's end, not into the next link or past the limit). The
+ * Grab and the portal collector both read a row this way, so they agree. A link text with its own "Last Date"
+ * label(s) decides alone, even when they disagree (no date then).
+ */
+export function rowLastDate(linkText: string, after?: string, afterEnds?: "ROW_END" | "NEXT_LINK" | "LIMIT"): string | undefined {
+  if (labelledLastDates(linkText).length) return labelledLastDate(linkText);
+  return after && afterEnds === "ROW_END" ? labelledLastDate(after) : undefined;
 }
 /** Today's date in India. */
 export const todayInIndia = (now = Date.now()) => new Date(now + 5.5 * 3600_000).toISOString().slice(0, 10);

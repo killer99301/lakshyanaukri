@@ -20,13 +20,13 @@ import { ORG_NAMES } from "@/intelligence/org-registry";
 import { classifyLink } from "@/lib/cms/discovery/link-rules";
 import { isEligibilityExam } from "@/lib/cms/discovery/eligibility-exam";
 import { matchLead, bodyWords, bodyAcronyms, titleAcronyms, VERIFIED_ALIASES, type CmsJob, type MatchKind } from "@/lib/cms/discovery/match";
-import { fetchSource, type FetchedSource } from "@/lib/cms/importer/fetch-source";
+import { fetchSource } from "@/lib/cms/importer/fetch-source";
+import { fetchListing, type FetchOne } from "@/lib/cms/importer/listing-fetch";
 import { hostOf } from "@/lib/cms/importer/trusted-domains";
 import { TRUSTED_DOMAINS } from "@/lib/cms/importer/trusted-domains";
 import { linkFlags } from "@/lib/cms/importer/links";
 
 export const MAX_FOUND = 60;
-const AGENT = "LakshyaNaukriBot";
 
 export interface FoundJob {
   title: string;
@@ -39,6 +39,8 @@ export interface FoundJob {
   lastDate?: string;
   /** Whether that last date has passed, by today's date in India; UNKNOWN when none is given. Separate from being in the CMS. */
   applications: "OPEN" | "LAST_DATE_PASSED" | "UNKNOWN";
+  /** C2: the different last dates this link's rows print; none is chosen. */
+  lastDateConflict?: string[];
   /** The recruiting body's own site (a listed host or a government domain), or a portal. */
   official: boolean;
   /** A standalone eligibility exam (UGC NET, CTET, a TET or SET, GATE): kept and shown as found, never a recruitment. */
@@ -49,6 +51,10 @@ export interface FoundJob {
   organizationName?: string;
   /** CMS bodies the title fits equally well (the same acronym): none chosen, for the admin to decide. */
   organizationUnclear?: string[];
+  /** Their CMS IDs, in the same order (C1). */
+  organizationUnclearIds?: string[];
+  /** Why it recruits no one (an eligibility exam, an admission or entrance test, a scholarship…), read as the inbox reads it (C4). */
+  nonRecruitment?: NonRecruitment;
   /** The notice number printed in the title, when one was. */
   notificationNumber?: string;
   /** How it compares with the CMS's jobs, as the collector would match it. */
@@ -63,37 +69,8 @@ export interface FoundJob {
 export interface DiscoverResult { ok: true; page: string; found: FoundJob[] }
 export type DiscoverOutcome = DiscoverResult | { ok: false; error: string };
 
-/** Whether robots.txt lets a general crawler (or this one) fetch the path. Missing or unreadable: allowed. */
-export function robotsAllows(robots: string, path: string, agent = AGENT): boolean {
-  const groups: Array<{ agents: string[]; rules: Array<{ allow: boolean; path: string }> }> = [];
-  let current: (typeof groups)[number] | null = null;
-  let lastWasAgent = false;
-  for (const raw of robots.split(/\r?\n/)) {
-    const line = raw.replace(/#.*/, "").trim();
-    const m = /^([a-z-]+)\s*:\s*(.*)$/i.exec(line);
-    if (!m) continue;
-    const key = m[1].toLowerCase();
-    const value = m[2].trim();
-    if (key === "user-agent") {
-      if (!lastWasAgent || !current) { current = { agents: [], rules: [] }; groups.push(current); }
-      current.agents.push(value.toLowerCase());
-      lastWasAgent = true;
-    } else if ((key === "allow" || key === "disallow") && current) {
-      lastWasAgent = false;
-      if (value) current.rules.push({ allow: key === "allow", path: value });
-    } else lastWasAgent = false;
-  }
-  const mine = groups.filter((g) => g.agents.some((a) => a !== "*" && agent.toLowerCase().includes(a)));
-  const applicable = mine.length > 0 ? mine : groups.filter((g) => g.agents.includes("*"));
-  // The longest matching rule wins; Allow wins a tie.
-  let best: { allow: boolean; length: number } | null = null;
-  for (const rule of applicable.flatMap((g) => g.rules)) {
-    const pattern = new RegExp("^" + rule.path.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\\\$$/, "$"));
-    if (!pattern.test(path)) continue;
-    if (!best || rule.path.length > best.length || (rule.path.length === best.length && rule.allow)) best = { allow: rule.allow, length: rule.path.length };
-  }
-  return best ? best.allow : true;
-}
+// robotsAllows lives in robots.ts (shared with the listing fetch, C6) and is re-exported here.
+export { robotsAllows } from "@/lib/cms/importer/robots";
 
 const STOP = new Set(["the", "and", "for", "of", "in", "out", "to", "on", "a", "check", "apply", "online", "notification", "recruitment", "vacancy", "vacancies", "posts", "post", "pdf", "link", "details", "now", "download", "form", "last", "date", "at", "with", "new"]);
 /** A title's words, without years and filler; plus the initials of each run of words ("food safety officer" → "fso"). */
@@ -131,7 +108,8 @@ export const officialHost = (host: string | null) => !!host && (
 // The older readers look 100 characters either side of a link, which on a tight list is the previous row's
 // "Last Date : 11/11/2026". The finder reads only the link's own text and what follows it in its row.
 // The date readers are pure and shared with the inbox (discovery/dates.ts, D1).
-import { firstDate, labelledLastDate, todayInIndia } from "@/lib/cms/discovery/dates";
+import { firstDate, labelledLastDate, rowLastDate, todayInIndia } from "@/lib/cms/discovery/dates";
+import { nonRecruitment, type NonRecruitment } from "@/lib/cms/discovery/lead-facts";
 export { firstDate, labelledLastDate, todayInIndia };
 
 // ── Organisations ──
@@ -153,7 +131,7 @@ const titleWords = (t: string) => new Set(t.toLowerCase().replace(/[^a-z0-9 ]+/g
  * Board), or a verified alias ("NWR RRC"). The most specific wins. When two bodies fit equally, neither is chosen:
  * the lead is left unrecognised and the bodies are named as possibilities.
  */
-export function cmsOrganisationIn(title: string, jobs: Array<{ organizationId: string; organizationName?: string | null }>): { id: string; name: string | null } | { ambiguous: string[] } | null {
+export function cmsOrganisationIn(title: string, jobs: Array<{ organizationId: string; organizationName?: string | null }>): { id: string; name: string | null } | { ambiguous: string[]; ambiguousIds: string[] } | null {
   const lead = title.slice(0, 150);
   const words = titleWords(lead);
   const order = orderedWords(lead);
@@ -176,7 +154,10 @@ export function cmsOrganisationIn(title: string, jobs: Array<{ organizationId: s
   if (!scored.length) return null;
   const top = Math.max(...scored.map((c) => c.score));
   const best = scored.filter((c) => c.score === top);
-  return best.length === 1 ? { id: best[0].id, name: best[0].name } : { ambiguous: best.map((c) => c.name ?? c.id) };
+  if (best.length === 1) return { id: best[0].id, name: best[0].name };
+  // A tie, in ID order: the same list whichever order the CMS's jobs were read in (the Grab and the inbox agree, C1).
+  best.sort((x, y) => (x.id < y.id ? -1 : x.id > y.id ? 1 : 0));
+  return { ambiguous: best.map((c) => c.name ?? c.id), ambiguousIds: best.map((c) => c.id) };
 }
 
 /** Who a listing title names, read the same way by the Grab and the portal collector (D1). */
@@ -187,6 +168,8 @@ export interface RecognisedOrganisation {
   /** A body the title names that has no ID here (a name only), or the CMS bodies that fit equally. */
   namedBody: string | null;
   unclear: string[] | null;
+  /** The CMS IDs of those bodies, in the same order (C1): shown for the admin to choose from, never chosen here. */
+  unclearIds?: string[] | null;
   how: "CMS" | "REGISTRY" | "NAMED" | "STRUCTURAL" | "AMBIGUOUS" | "NONE";
 }
 /**
@@ -212,7 +195,7 @@ export function recogniseOrganisation(title: string, jobs: Array<{ organizationI
     if (lead0) return { organizationId: lead0.organizationId, organizationName: lead0.organizationName ?? ORG_NAMES[lead0.organizationId] ?? lead0.organizationId.toUpperCase(), namedBody: null, unclear: null, how: "CMS" };
     const names = new Set(found0.ambiguous.map((n) => n.replace(/\([^)]*\)/g, " ").replace(/\s+/g, " ").trim().toLowerCase()));
     const same = names.size === 1 ? found0.ambiguous.reduce((a, b) => (a.length <= b.length ? a : b)) : null;
-    return { organizationId: null, organizationName: same, namedBody: same ?? found0.ambiguous.join(" / "), unclear: found0.ambiguous, how: "AMBIGUOUS" };
+    return { organizationId: null, organizationName: same, namedBody: same ?? found0.ambiguous.join(" / "), unclear: found0.ambiguous, unclearIds: found0.ambiguousIds, how: "AMBIGUOUS" };
   }
   const institute = instituteIn(lead);
   if (institute) return { organizationId: null, organizationName: institute, namedBody: institute, unclear: null, how: "STRUCTURAL" };
@@ -229,38 +212,44 @@ export async function discoverFromPage(opts: {
   url: string;
   /** The CMS's jobs; organisation, notice number and year make the match as good as the collector's. */
   jobs: Array<{ id: string; title: string } & Partial<CmsJob>>;
-  fetchSourceFn?: (url: string) => Promise<FetchedSource>;
+  fetchSourceFn?: FetchOne;
   /** Today's date (YYYY-MM-DD) for whether a last date has passed; India's date by default. */
   today?: string;
 }): Promise<DiscoverOutcome> {
   const today = opts.today ?? todayInIndia();
-  const fetchOne = opts.fetchSourceFn ?? ((u: string) => fetchSource(u));
+  const fetchOne: FetchOne = opts.fetchSourceFn ?? ((u, o) => fetchSource(u, o));
   let page: URL;
   try { page = new URL(opts.url); } catch { return { ok: false, error: "That is not a web address" }; }
   if (page.protocol !== "https:" && page.protocol !== "http:") return { ok: false, error: "Only web pages can be searched" };
 
-  const robots = await fetchOne(`${page.origin}/robots.txt`);
-  if (robots.ok && /text\/plain/i.test(robots.contentType) && !robotsAllows(robots.bytes.toString("utf8"), page.pathname + page.search)) {
-    return { ok: false, error: `${page.host} asks crawlers not to read this page (robots.txt), so it was not fetched` };
-  }
-  const got = await fetchOne(page.toString());
-  if (!got.ok) return { ok: false, error: `${page.host}: ${got.error}` };
+  // C6: the page is read as the portal collector reads its listings: every address, redirects included, is checked
+  // (same site, no https-to-http, no loop, robots.txt for its exact path) BEFORE it is requested; whatever cannot be
+  // checked is not read. The safe fetch keeps its own checks (public addresses at every hop, certificates, limits).
+  const listing = await fetchListing({ url: page.toString() }, fetchOne);
+  if (!listing.ok) return { ok: false, error: listing.error.startsWith(page.hostname) || listing.error.startsWith(page.host) ? listing.error : `${page.host}: ${listing.error}` };
+  const got = listing.got;
   if (!/html/i.test(got.contentType)) return { ok: false, error: "That address is not a web page (a PDF goes straight into Smart intake)" };
 
+  const rowDates = new Map<string, Set<string>>();
   const seen = new Set<string>();
   const found: FoundJob[] = [];
   const jobs: CmsJob[] = opts.jobs.map((j) => ({ organizationId: "", organizationName: null, notificationNumber: null, year: null, ...j }));
   for (const link of extractLinks(got.bytes.toString("utf8"), got.finalUrl)) {
-    if (found.length >= MAX_FOUND) break;
+    // Past the display limit the page is still read for the last dates of links already found (C2), nothing else.
+    const full = found.length >= MAX_FOUND;
     let href: URL;
     try { href = new URL(link.href); } catch { continue; }
     if (href.protocol !== "https:" && href.protocol !== "http:") continue;
     href.hash = "";
     const key = href.toString();
-    if (seen.has(key) || key === got.finalUrl) continue;
+    if (key === got.finalUrl) continue;
     // The collector's own rules (Stage 1): menus, courses and links with no recruitment or update wording are not leads.
     const verdict = classifyLink(link.text, link.href);
     if ("skip" in verdict) continue;
+    // C2: every row a link is printed on counts towards its last date; rows that disagree leave it with none.
+    const rowDate = rowLastDate(link.text, link.after, link.afterEnds);
+    if (rowDate) rowDates.set(key, (rowDates.get(key) ?? new Set()).add(rowDate));
+    if (seen.has(key) || full) continue;
     seen.add(key);
     const title = verdict.title;
     const host = hostOf(key);
@@ -273,10 +262,12 @@ export async function discoverFromPage(opts: {
     const common = org.how === "NAMED" || org.how === "STRUCTURAL" ? org.namedBody : null;
     const notice = extractNotificationNumber(title) ?? null;
     const match = matchLead({ organizationId: orgId, organizationName: orgId ? orgName : null, title, notificationNumber: notice, namedBody: org.namedBody }, jobs);
-    // Dates from this row only: the link's text, then what follows it before the next link.
-    const row = `${link.text} ${link.after ?? ""}`;
-    const lastDate = labelledLastDate(row);
-    const date = lastDate ?? firstDate(row);
+    // Dates from this row only, read as the portal collector reads them (C2): the link's text, then what follows it
+    // only when it runs to the row's end (text cut off by the next link may be that link's own words).
+    const ownAfter = link.afterEnds === "ROW_END" ? link.after ?? "" : "";
+    const lastDate = rowLastDate(link.text, link.after, link.afterEnds);
+    const date = lastDate ?? firstDate(`${link.text} ${ownAfter}`);
+    const not = nonRecruitment(title);
     found.push({
       title: title.slice(0, 200), url: key, kind: verdict.kind,
       ...(date ? { date } : {}),
@@ -284,15 +275,30 @@ export async function discoverFromPage(opts: {
       applications: lastDate ? (lastDate < today ? "LAST_DATE_PASSED" : "OPEN") : "UNKNOWN",
       official: officialHost(host) && linkFlags(key, key).length === 0,
       ...(isEligibilityExam(title) ? { eligibilityExam: true as const } : {}),
+      ...(not ? { nonRecruitment: not } : {}),
       ...(orgId ? { organizationId: orgId } : {}),
       ...(orgName ? { organizationName: orgName } : {}),
       ...(unclear ? { organizationUnclear: unclear.slice(0, 3) } : {}),
+      ...(unclear && org.unclearIds ? { organizationUnclearIds: org.unclearIds.slice(0, 3) } : {}),
       ...(notice ? { notificationNumber: notice } : {}),
       match: match.kind,
       matchReason: match.kind === "UNRESOLVED" && common ? `${common} has no job in the CMS yet; no CMS job like it` : match.reason,
       maybe: match.candidates.map((c) => ({ id: c.id, title: c.title, kind: c.kind, reason: c.reason })),
       ...(match.differentNotice?.length ? { differentNotice: match.differentNotice } : {}),
     });
+  }
+  // C2: a link's last date from all its rows on the page; rows that disagree are not resolved (the collector does the same).
+  for (const f of found) {
+    const dates = rowDates.get(f.url);
+    if ((dates?.size ?? 0) > 1) {
+      delete f.lastDate; delete f.date;
+      f.applications = "UNKNOWN";
+      f.lastDateConflict = [...dates!].sort();
+    } else if (dates?.size === 1 && !f.lastDate) {
+      f.lastDate = [...dates][0];
+      f.date ??= f.lastDate;
+      f.applications = f.lastDate < today ? "LAST_DATE_PASSED" : "OPEN";
+    }
   }
   return { ok: true, page: got.finalUrl, found };
 }

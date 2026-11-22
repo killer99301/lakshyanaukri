@@ -156,6 +156,7 @@ export function parseHtmlLinks(config: MultiSourceConfig, html: string, opts: Pa
       normalizedNotifNumber,
       pdfUrl,
       nearbyDate: link.nearbyDate,
+      ...(link.after ? { rowText: link.after, rowTextEnds: link.afterEnds } : {}),
       titleSimilarityKey: buildTitleSimilarityKey(text),
       sourceUrlFingerprint: normalizeSourceUrl(pdfUrl ?? link.href),
       confidence,

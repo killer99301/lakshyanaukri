@@ -19,6 +19,13 @@ export interface RawDiscovery {
   normalizedNotifNumber: string;
   pdfUrl?: string;
   nearbyDate?: string;
+  /** The text after the link in its own row, and where it stopped (extractLinks); HTML listings only. */
+  rowText?: string;
+  rowTextEnds?: "ROW_END" | "NEXT_LINK" | "LIMIT";
+  /** Set by the CMS discovery collector (C2): this link's rows on the page print different last dates, so none is taken. */
+  rowDateConflict?: boolean;
+  /** The different last dates those rows print (with rowDateConflict). */
+  rowDatesSeen?: string[];
   titleSimilarityKey: string;
   sourceUrlFingerprint: string;
   confidence: number;

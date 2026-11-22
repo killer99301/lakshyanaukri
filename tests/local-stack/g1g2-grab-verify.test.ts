@@ -93,7 +93,7 @@ expectChecks(S.D, [
   const listing = `<ul><li><a href="https://portal.example/ssc-cgl-2096/">SSC CGL 2096 Online Form (Advt No. 05/2096)</a></li>
     <li><a href="https://portal.example/ugc-net-2096/">UGC NET December 2096 Notification Out, Apply Online</a></li></ul>`;
   const jobs = await cmsJobs();
-  const g = await discoverFromPage({ url: "https://portal.example/latest/", jobs, fetchSourceFn: async (u) => u.endsWith("robots.txt") ? { ok: false as const, error: "none" } : { ok: true as const, finalUrl: "https://portal.example/latest/", contentType: "text/html", bytes: Buffer.from(listing) } });
+  const g = await discoverFromPage({ url: "https://portal.example/latest/", jobs, fetchSourceFn: async (u) => u.endsWith("robots.txt") ? { ok: false as const, error: "The site answered HTTP 404" } : { ok: true as const, finalUrl: "https://portal.example/latest/", contentType: "text/html", bytes: Buffer.from(listing) } });
   const found = g.ok ? g.found : [];
   const lead = found.find((f) => f.url.includes("ssc-cgl"));
   check("A1 a listing link with the notice number of a CMS job of the same organisation: already in the CMS (duplicate), named with why",

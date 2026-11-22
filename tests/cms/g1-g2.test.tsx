@@ -28,7 +28,7 @@ import type { Lead } from "@/lib/cms/discovery/repository";
 
 const html = (u: string, body: string, type = "text/html"): FetchedSource => ({ ok: true, finalUrl: u, contentType: type, bytes: Buffer.from(body) });
 const grab = (url: string, body: string, jobs: Parameters<typeof discoverFromPage>[0]["jobs"] = []) =>
-  discoverFromPage({ url, jobs, fetchSourceFn: async (u) => (u.endsWith("/robots.txt") ? { ok: false as const, error: "none" } : html(url, body)) });
+  discoverFromPage({ url, jobs, fetchSourceFn: async (u) => (u.endsWith("/robots.txt") ? { ok: false as const, error: "The site answered HTTP 404" } : html(url, body)) });
 const config = (url: string): MultiSourceConfig => ({ id: "t", name: "t", type: "HTML_LINKS", url, tier: 5, enabled: true } as unknown as MultiSourceConfig);
 const text = (h: string) => h.replace(/<[^>]+>/g, " ").replace(/&[a-z#0-9]+;/gi, " ").replace(/\s+/g, " ");
 

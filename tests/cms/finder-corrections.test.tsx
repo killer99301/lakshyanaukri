@@ -42,7 +42,15 @@ async function run(jobs = JOBS, today = "2026-11-10") {
   const fetched: string[] = [];
   const out = await discoverFromPage({
     url: "https://www.sarkariresult.com/latestjob.php", jobs, today,
-    fetchSourceFn: async (u) => { fetched.push(u); return u.endsWith("robots.txt") ? page(u, "User-agent: *\nDisallow: /wp-admin/", "text/plain") : page("https://www.sarkariresult.com/latestjob/", HTML); },
+    // The listing address redirects to /latestjob/, as the real site's did; like the safe fetch, the stand-in asks
+    // beforeRedirect before it "requests" the destination (C6: the Grab checks every address first).
+    fetchSourceFn: async (u, o) => {
+      fetched.push(u);
+      if (u.endsWith("robots.txt")) return page(u, "User-agent: *\nDisallow: /wp-admin/", "text/plain");
+      const to = new URL("https://www.sarkariresult.com/latestjob/");
+      const why = u === to.toString() ? null : await o?.beforeRedirect?.(to, new URL(u));
+      return why ? { ok: false, refused: true, error: why } : page(to.toString(), HTML);
+    },
   });
   if (!out.ok) throw new Error(out.error);
   return { found: out.found, fetched };
@@ -177,7 +185,7 @@ test("FC12 common bodies get a readable name; ambiguous ones and ties are not gu
   // Was 7 of 60 on the live page, then 6. Left unrecognised here: titles that name no recruiting body.
   assert.deepEqual(found.filter((f) => !f.organizationName).map((f) => f.title.split(" Online")[0].split(" |")[0]),
     ["UP Anganwadi Helper", "UP ECCE Educator Kanpur Nagar"]);
-  assert.deepEqual(cmsOrganisationIn("Alpha Beta Recruitment 2026", [{ organizationId: "alpha", organizationName: null }, { organizationId: "beta", organizationName: null }]), { ambiguous: ["alpha", "beta"] }, "a tie recognises neither");
+  assert.deepEqual(cmsOrganisationIn("Alpha Beta Recruitment 2026", [{ organizationId: "alpha", organizationName: null }, { organizationId: "beta", organizationName: null }]), { ambiguous: ["alpha", "beta"], ambiguousIds: ["alpha", "beta"] }, "a tie recognises neither (C1: both IDs listed, none chosen)");
 });
 test("FC13 an Indian Bank job in the CMS is recognised by its own ID and matched", async () => {
   const jobs = [...JOBS, { id: "ib", organizationId: "indian-bank", organizationName: "Indian Bank", title: "Indian Bank Apprentice Recruitment 2026", notificationNumber: null, year: 2026 }];
@@ -284,7 +292,7 @@ test("FR08 initials two CMS bodies share are unclear: neither is chosen, nothing
   assert.equal(f.organizationId, undefined);
   assert.equal(f.organizationUnclear?.length, 2);
   assert.ok(f.match !== "STRONG" && f.match !== "DUPLICATE", f.match);
-  assert.match(renderToStaticMarkup(<FoundRow f={f} onPick={() => {}} />), /organisation unclear: /);
+  assert.match(renderToStaticMarkup(<FoundRow f={f} onPick={() => {}} />), /organisation unclear — held under 2 CMS organisations \(.+\): none chosen/);
   // Short forms that are only part of a name are no evidence: "NWR" alone is not the North Western Railway cell.
   assert.equal(cmsOrganisationIn("NWR Apprentice Online Form 2026", REAL), null);
 });

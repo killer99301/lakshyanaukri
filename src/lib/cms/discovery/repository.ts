@@ -7,6 +7,7 @@
 // changes them. Nothing here touches a recruitment.
 
 import { sql } from "@/lib/db";
+import { recogniseOrganisation } from "@/lib/cms/importer/discover";
 import { confirmByAdminStatements, linkError, linkage, linksForLeads, type LeadLink } from "@/lib/cms/discovery/links";
 import { prepareState } from "@/lib/cms/discovery/prepare-state";
 import { preparationsForLeads, type PreparationView } from "@/lib/cms/discovery/preparations-read";
@@ -15,10 +16,20 @@ import { eligibility, type Eligibility } from "@/lib/cms/discovery/prepare-rules
 export const LEAD_STATUSES = ["NEW", "PROCESSING", "READY_FOR_REVIEW", "NEEDS_SOURCE", "NEEDS_CORRECTION", "DUPLICATE", "DISMISSED"] as const;
 export type LeadStatus = (typeof LEAD_STATUSES)[number];
 
-export interface LeadSource { sourceId: string; sourceName: string; tier: number; listingUrl: string; itemUrl: string; pdfUrl: string | null; titleSeen: string; nearbyDate: string | null; official: boolean; firstSeenAt: string; lastSeenAt: string; seenRuns: number }
+/** A stored row date: marked ("last-date:YYYY-MM-DD", C2) is the row's own "Last Date"; anything else is an older reader's nearby date, shown but never used. */
+export function rowDateOf(stored: string | null): { nearbyDate: string | null; rowLastDate: string | null; rowDateConflict?: string[] } {
+  const m = stored ? /^last-date:(\d{4}-\d{2}-\d{2})$/.exec(stored) : null;
+  if (m) return { nearbyDate: m[1], rowLastDate: m[1] };
+  const c = stored ? /^last-date-conflict:((?:\d{4}-\d{2}-\d{2},?)+)$/.exec(stored) : null;
+  if (c) return { nearbyDate: null, rowLastDate: null, rowDateConflict: c[1].split(",").filter(Boolean) };
+  return { nearbyDate: stored, rowLastDate: null };
+}
+export interface LeadSource { sourceId: string; sourceName: string; tier: number; listingUrl: string; itemUrl: string; pdfUrl: string | null; titleSeen: string; nearbyDate: string | null; /** The "Last Date" this source's own row printed (C2); null for an older, unmarked value, which may be a neighbour's. */ rowLastDate?: string | null; /** C2: this source's rows printed these different last dates; none is taken. */ rowDateConflict?: string[]; official: boolean; firstSeenAt: string; lastSeenAt: string; seenRuns: number }
 export interface Lead {
   id: string; key: string; kind: "NEW" | "UPDATE"; title: string;
   organizationId: string | null; organizationName: string | null; notificationNumber: string | null;
+  /** C1: a lead with no organisation ID whose title fits several CMS organisations equally: all of them, none chosen. */
+  organizationUnclear?: Array<{ id: string; name: string }> | null;
   status: LeadStatus; statusReason: string | null; notes: string | null;
   match: { kind: string; recruitmentId: string | null; reason: string | null; confidence: number | null; candidates: Array<{ id: string; title: string; kind: string; reason: string }> };
   relatedLeads: Array<{ leadId: string; reason: string }>;
@@ -66,9 +77,20 @@ export async function listLeads(filter: { status?: LeadStatus; kind?: "NEW" | "U
     sources: srcs.filter((s) => String(s.lead_id) === String(r.id)).map((s) => ({
       sourceId: String(s.source_id), sourceName: String(s.source_name), tier: Number(s.source_tier), listingUrl: String(s.listing_url),
       itemUrl: String(s.item_url), pdfUrl: (s.pdf_url as string | null) ?? null, titleSeen: String(s.title_seen),
-      nearbyDate: (s.nearby_date as string | null) ?? null, official: !!s.official,
+      ...rowDateOf((s.nearby_date as string | null) ?? null), official: !!s.official,
       firstSeenAt: iso(s.first_seen_at), lastSeenAt: iso(s.last_seen_at), seenRuns: Number(s.seen_runs) })),
   })) as Lead[];
+  // C1: a lead saved without an organisation ID may name a body the CMS holds under several IDs. Read against the
+  // CMS's organisations as they are now: all of them are shown, and none is chosen.
+  const unread = out.filter((l) => !l.organizationId);
+  if (unread.length) {
+    const orgs = (await sql`SELECT DISTINCT organization_id, organization_name FROM recruitments WHERE draft_state <> 'ARCHIVED'`)
+      .map((o) => ({ organizationId: String(o.organization_id), organizationName: (o.organization_name as string | null) ?? null }));
+    for (const l of unread) {
+      const r = recogniseOrganisation(l.title, orgs);
+      if (r.how === "AMBIGUOUS" && r.unclear && r.unclearIds) l.organizationUnclear = r.unclearIds.map((id, k) => ({ id, name: r.unclear![k] ?? id }));
+    }
+  }
   if (pk === "OFF") return out;
   // D3: each lead's latest preparation and whether it may be prepared now (said, never guessed).
   const today = new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
