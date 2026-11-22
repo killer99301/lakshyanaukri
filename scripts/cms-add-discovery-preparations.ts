@@ -21,18 +21,21 @@ async function main() {
   const checkOnly = process.argv.includes("--check");
   const before = await preparationsSchemaProblems();
   console.log(before.length === 0 ? "Before: the preparations table is exactly as expected." : `Before: ${before.length} difference(s):\n  - ${before.join("\n  - ")}`);
-  if (checkOnly) process.exit(before.length === 0 ? 0 : 1);
+  // Exit codes are set and the process ends on its own: calling process.exit() while the driver's HTTP
+  // connections are still closing aborts Node on Windows (UV_HANDLE_CLOSING, exit 127), hiding the real result.
+  if (checkOnly) { process.exitCode = before.length === 0 ? 0 : 1; return; }
   const { statements, problems } = await installPreparations();
   console.log(`Ran ${statements} statements in one transaction.`);
   if (problems.length > 0) {
     console.error(`❌ After: ${problems.length} difference(s):\n  - ${problems.join("\n  - ")}\nLeave DISCOVERY_PREPARE off; look at the table first.`);
-    process.exit(1);
+    process.exitCode = 1;
+    return;
   }
   console.log("✅ After: the preparations table is exactly as expected. Preparation is still off until DISCOVERY_PREPARE=on.");
-  process.exit(0);
+  process.exitCode = 0;
 }
 
 main().catch((err) => {
   console.error("Migration failed:", err instanceof Error ? err.message : err);
-  process.exit(1);
+  process.exitCode = 1;
 });

@@ -184,7 +184,7 @@ function LeadPreparation({ lead, busy, onAction }: { lead: Lead; busy?: boolean;
       <div data-lead-prepare="READY" style={{ color: C.green }}>
         Prepared import ready (made {p.createdAt.slice(0, 10)}{p.scheduled ? " by the scheduled daily run, not by you pressing Prepare" : ""}, {p.aiRequests} AI request{p.aiRequests === 1 ? "" : "s"}): prepared automatically — research until you check the official notice.{" "}
         {p.scheduled && <span data-lead-prepare-scheduled style={{ color: C.muted }}>[SCHEDULE] </span>}
-        <Link href={`/admin/cms/import?${new URLSearchParams({ lead: lead.id, prepared: p.importId }).toString()}`} data-open-prepared style={{ color: C.accent }}>Review it in Smart intake →</Link>
+        <Link href={`/admin/cms/import?${new URLSearchParams({ lead: lead.id, prepared: p.importId }).toString()}`} data-open-prepared aria-label={`Review the prepared import for “${lead.title}” in Smart intake`} style={{ color: C.accent }}>Review it in Smart intake →</Link>
       </div>
     );
   }
@@ -197,7 +197,7 @@ function LeadPreparation({ lead, busy, onAction }: { lead: Lead; busy?: boolean;
     <div data-lead-prepare={ok ? "CAN" : "CANNOT"} style={{ color: C.muted }}>
       {last}
       {ok
-        ? <button data-prepare={lead.id} disabled={busy} onClick={() => onAction("PREPARE", {})} style={quietBtn}>Prepare an import automatically</button>
+        ? <button data-prepare={lead.id} disabled={busy} onClick={() => onAction("PREPARE", {})} aria-label={`Prepare an import automatically for “${lead.title}”`} style={quietBtn}>Prepare an import automatically</button>
         : lead.preparable && !lead.preparable.ok ? <span data-lead-prepare-why={lead.preparable.code}>{lead.preparable.why}</span> : null}
     </div>
   );

@@ -26,7 +26,7 @@ import { sql } from "@/lib/db";
 import { trustedD4Store, KEEP_SECONDS, type D4Store } from "@/lib/cms/discovery/d4-store";
 import { buildD4Digest } from "@/lib/cms/discovery/d4-digest";
 import { checkPortalsNow, runMode, RunError, type RunSummary } from "@/lib/cms/discovery/run";
-import { nextToPrepare, prepareLead, preparationOverview, type PrepareDeps, type PrepareOutcome } from "@/lib/cms/discovery/prepare";
+import { nextToPrepare, prepareLead, preparationOverview, PrepareError, type PrepareDeps, type PrepareOutcome } from "@/lib/cms/discovery/prepare";
 import { prepareState } from "@/lib/cms/discovery/prepare-state";
 import { linkage } from "@/lib/cms/discovery/links";
 import { listLeads } from "@/lib/cms/discovery/repository";
@@ -229,16 +229,26 @@ async function runStep(key: StepKey, run: RunRecord, c: { env: NodeJS.ProcessEnv
     const leadId = key.slice("PREPARE:".length);
     const owner = await ownerAdmin(c.env);
     if (!owner) return { key, state: "SKIPPED", at: at(), why: "the owner's admin cannot be identified" };
-    const out: PrepareOutcome = await prepareLead({ leadId, adminId: owner, manual: false, origin: "SCHEDULE", deps: c.deps.prepare });
-    // The budget, or its count, does not allow more today: the rest of today's preparations are skipped, said.
-    const stop = (out.state === "SKIPPED" && (out.code === "BUDGET" || out.code === "UNCERTAIN")) || (out.state === "FAILED" && out.code === "BUDGET");
-    if (stop) {
+    const skipRest = (why: string, note: string) => {
       for (const p of run.plan ?? []) {
         const k = `PREPARE:${p.id}` as StepKey;
-        if (k !== key && !run.steps.some((s) => s.key === k)) run.steps.push({ key: k, state: "SKIPPED", at: at(), why: "today's preparation budget, or its count, does not allow more" });
+        if (k !== key && !run.steps.some((s) => s.key === k)) run.steps.push({ key: k, state: "SKIPPED", at: at(), why });
       }
-      run.notes.push("preparation stopped for today: budget");
+      run.notes.push(note);
+    };
+    let out: PrepareOutcome;
+    try {
+      out = await prepareLead({ leadId, adminId: owner, manual: false, origin: "SCHEDULE", deps: c.deps.prepare });
+    } catch (e) {
+      // Preparation refused before it started (Smart intake switched off, preparation switched off or unavailable):
+      // nothing was fetched, reserved or made. The rest of today's preparations are skipped, said (W1).
+      if (!(e instanceof PrepareError)) throw e;
+      skipRest(e.message, `preparation stopped for today: ${e.message}`);
+      return { key, state: "SKIPPED", at: at(), why: e.message };
     }
+    // The budget, or its count, does not allow more today: the rest of today's preparations are skipped, said.
+    const stop = (out.state === "SKIPPED" && (out.code === "BUDGET" || out.code === "UNCERTAIN")) || (out.state === "FAILED" && out.code === "BUDGET");
+    if (stop) skipRest("today's preparation budget, or its count, does not allow more", "preparation stopped for today: budget");
     return { key, state: out.state === "READY" ? "DONE" : out.state === "FAILED" ? "FAILED" : "SKIPPED", at: at(), result: out };
   }
   // DIGEST: claimed once; never sent twice.

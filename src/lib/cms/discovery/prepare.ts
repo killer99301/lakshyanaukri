@@ -30,6 +30,7 @@ import { openBudget, releaseLead, reserveSend, reserveLead, budgetToday, type Bu
 import { withStrictAiReservation, type AiFeature, type Reservation } from "@/lib/ai-usage";
 import { policyFetcher, type FetchRecord, type PolicyDeps } from "@/lib/cms/discovery/fetch-policy";
 import { prepareState } from "@/lib/cms/discovery/prepare-state";
+import { importerEnabled } from "@/lib/cms/importer/switch";
 import { preparationsForLeads, recoverPreparations } from "@/lib/cms/discovery/preparations-read";
 
 export class PrepareError extends Error {
@@ -54,11 +55,20 @@ export interface PrepareDeps extends PolicyDeps {
 const ev = (by: string | null, to: string, reason: string, extra: Record<string, unknown> = {}) =>
   JSON.stringify({ at: new Date().toISOString(), by, to, reason, ...extra });
 
-/** Preparation must be switched on, its table exact, and D2 linkage ready (owner safeguard 5). */
+/** Said when Smart intake's own switch is off: preparation is Smart intake's work, so it stops too (W1, 23 Nov 2026). */
+export const SMART_INTAKE_OFF = "Smart intake is switched off, so nothing is prepared until it is switched on again";
+
+/**
+ * Preparation must be switched on, its table exact, D2 linkage ready (owner safeguard 5), and Smart intake itself
+ * switched on: the admin's off switch is the emergency stop for AI-backed import, so it stops every preparation
+ * (a lead's Prepare, "Prepare the next N" and the daily run) here, before any page is fetched, any AI request is
+ * reserved or sent, or any prepared import is made (W1, 23 Nov 2026).
+ */
 async function mustBeReady(env: NodeJS.ProcessEnv) {
   const st = await prepareState(env);
   if (st.state === "OFF") throw new PrepareError("Automatic preparation is not switched on on this site.");
   if (st.state === "UNAVAILABLE") throw new PrepareError(`Automatic preparation is unavailable: ${st.problems.join("; ")}.`);
+  if (!(await importerEnabled())) throw new PrepareError(`${SMART_INTAKE_OFF}.`);
 }
 
 /** Prepares one lead. Never throws once the lead is claimed: the outcome says what happened. */
@@ -223,6 +233,8 @@ function newJobFor(lead: Lead): NewJobInput {
 
 /** The next leads "Prepare the next N" would prepare, in order (eligible, not discarded, not failed today). */
 export async function nextToPrepare(n: number, deps: { now?: () => number } = {}): Promise<Array<{ id: string; title: string }>> {
+  // Nothing is offered for preparation while Smart intake is switched off (W1).
+  if (!(await importerEnabled())) return [];
   await recoverPreparations();
   const today = todayInIndia(deps.now?.() ?? Date.now());
   const leads = (await listLeads()).filter((l) => l.status !== "DISMISSED" && l.status !== "DUPLICATE");
@@ -235,6 +247,7 @@ export async function nextToPrepare(n: number, deps: { now?: () => number } = {}
 export async function preparationOverview(env: NodeJS.ProcessEnv = process.env): Promise<{ state: string; problems?: string[]; budget?: Awaited<ReturnType<typeof budgetToday>>; budgetProblem?: string }> {
   const st = await prepareState(env);
   if (st.state !== "READY") return { state: st.state, ...(st.state === "UNAVAILABLE" ? { problems: st.problems } : {}) };
+  if (!(await importerEnabled())) return { state: "UNAVAILABLE", problems: [SMART_INTAKE_OFF] };
   const b = openBudget(env);
   if (!b.ok) return { state: "READY", budgetProblem: b.why };
   return { state: "READY", budget: await budgetToday(b.budget as Budget) };
