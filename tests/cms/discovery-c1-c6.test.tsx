@@ -305,14 +305,26 @@ const TWICE = `<ul>
 <li><a href="https://portal.example/je">JE Online Form 2026 | Last Date : 14/09/2026</a></li>
 <li><a href="https://portal.example/net">NET December 2026 Online Form | Last Date : 31/12/2026</a></li>
 </ul>`;
-test("C2-7 rows that print different last dates for one link give none (said, not resolved); a date on a later row counts when the rest print none", async () => {
+test("C2-7 rows that print different last dates for one link give none (said, not resolved); an undated row never takes a later row's date (borrowing fix)", async () => {
   const out = await grab("https://portal.example/latest", TWICE);
   assert.ok(out.ok);
   const je = out.found.find((f) => f.url.endsWith("/je"))!, net = out.found.find((f) => f.url.endsWith("/net"))!;
-  assert.equal(je.lastDate, undefined);
-  assert.equal(je.applications, "UNKNOWN");
-  assert.deepEqual(je.lastDateConflict, ["2026-09-14", "2026-12-17"]);
-  assert.match(renderToStaticMarkup(<FoundRow f={je} onPick={() => {}} />), /print different last dates .*none is taken/);
-  assert.equal(net.lastDate, "2026-12-31");
-  assert.equal(net.applications, "OPEN");
+  // The shown row is the re-opening, and its own link text prints 17/12/2026: that date is its own (owner rule 5).
+  // The original form's 14/09/2026 on the same link is another announcement's and is not mixed in.
+  assert.equal(je.lastDate, "2026-12-17");
+  assert.equal(je.applications, "OPEN");
+  assert.equal(je.lastDateConflict, undefined);
+  // Rows of one link whose dates are printed after the link (not in its text) and disagree: a conflict, no date.
+  const after = await grab("https://portal.example/latest", `<ul><li><a href="https://portal.example/x">X Online Form 2026</a> Last Date : 10/11/2026</li><li><a href="https://portal.example/x">X Online Form 2026</a> Last Date : 20/11/2026</li></ul>`);
+  assert.ok(after.ok);
+  const x = after.found[0];
+  assert.equal(x.lastDate, undefined);
+  assert.deepEqual(x.lastDateConflict, ["2026-11-10", "2026-11-20"]);
+  assert.match(renderToStaticMarkup(<FoundRow f={x} onPick={() => {}} />), /print different last dates .*none is taken/);
+  // The correction form row (shown, no date of its own) shares its link with the online form row: it is not given
+  // that row's date (owner decision, 22 Nov 2026). The date printed elsewhere is said, never taken.
+  assert.equal(net.lastDate, undefined);
+  assert.equal(net.applications, "UNKNOWN");
+  assert.deepEqual(net.lastDateAmbiguous, ["2026-12-31"]);
+  assert.match(renderToStaticMarkup(<FoundRow f={net} onPick={() => {}} />), /listed for more than one announcement.*none is taken/);
 });

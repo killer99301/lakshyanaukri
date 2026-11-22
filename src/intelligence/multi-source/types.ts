@@ -24,8 +24,11 @@ export interface RawDiscovery {
   rowTextEnds?: "ROW_END" | "NEXT_LINK" | "LIMIT";
   /** Set by the CMS discovery collector (C2): this link's rows on the page print different last dates, so none is taken. */
   rowDateConflict?: boolean;
-  /** The different last dates those rows print (with rowDateConflict). */
+  /** The different last dates those rows print (with rowDateConflict or rowDateAmbiguous). */
   rowDatesSeen?: string[];
+  /** Set by the CMS discovery collector: this link is printed on several rows and not every row prints a last date of
+   * its own, so which announcement a printed date belongs to is not known; none is taken (borrowing fix). */
+  rowDateAmbiguous?: boolean;
   titleSimilarityKey: string;
   sourceUrlFingerprint: string;
   confidence: number;

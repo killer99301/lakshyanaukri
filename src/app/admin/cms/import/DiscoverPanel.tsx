@@ -23,6 +23,8 @@ export interface FoundJob {
   organizationUnclearIds?: string[];
   /** C2: the different last dates this link's rows print; none is chosen. */
   lastDateConflict?: string[];
+  /** The link is printed on several rows, not all with a last date: the dates printed, none taken. */
+  lastDateAmbiguous?: string[];
   /** Why it recruits no one, read as the inbox reads it (C4). */
   nonRecruitment?: NonRecruitment;
   /** How it compares with the CMS's jobs, as the portal collector matches its leads. */
@@ -40,8 +42,9 @@ const MONTH = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "O
 const day = (iso: string) => { const [y, m, d] = iso.split("-"); return `${Number(d)} ${MONTH[Number(m) - 1]} ${y}`; };
 
 /** Applications, by the last date the portal's row gives: never "closed" for certain, since dates get extended. */
-export function applicationsLine(f: Pick<FoundJob, "lastDate" | "applications" | "date" | "lastDateConflict">): { text: string; tone: "ok" | "warn" | "muted" } {
+export function applicationsLine(f: Pick<FoundJob, "lastDate" | "applications" | "date" | "lastDateConflict" | "lastDateAmbiguous">): { text: string; tone: "ok" | "warn" | "muted" } {
   if (f.lastDateConflict?.length) return { text: `Its rows on the page print different last dates (${f.lastDateConflict.map(day).join(", ")}): none is taken; check the notice`, tone: "warn" };
+  if (f.lastDateAmbiguous?.length) return { text: `This link is listed for more than one announcement on the page, not all with a last date (printed: ${f.lastDateAmbiguous.map(day).join(", ")}): none is taken; check the notice`, tone: "warn" };
   if (f.lastDate && f.applications === "LAST_DATE_PASSED") return { text: `Last date ${day(f.lastDate)} has passed — closed unless it was extended; check the official site`, tone: "warn" };
   if (f.lastDate) return { text: `Last date ${day(f.lastDate)} (as the portal gives it)`, tone: "ok" };
   return { text: f.date ? `No last date given (date shown: ${day(f.date)})` : "No last date given", tone: "muted" };

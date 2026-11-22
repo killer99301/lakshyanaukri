@@ -21,7 +21,7 @@ import { fetchSource } from "@/lib/cms/importer/fetch-source";
 import { fetchListing, type FetchOne } from "@/lib/cms/importer/listing-fetch";
 import { hostOf } from "@/lib/cms/importer/trusted-domains";
 import { officialHost, recogniseOrganisation } from "@/lib/cms/importer/discover";
-import { rowLastDate } from "@/lib/cms/discovery/dates";
+import { linkRowsDate, type LinkRow } from "@/lib/cms/discovery/dates";
 import { linkage, proposeSystemLink } from "@/lib/cms/discovery/links";
 import { getEnabledSources } from "@/intelligence/multi-source/source-config";
 import { parseHtmlLinks } from "@/intelligence/multi-source/adapters/html-link-adapter";
@@ -68,10 +68,11 @@ async function readSource(config: MultiSourceConfig, fetchOne: FetchOne, now: st
   } else {
     items = parseHtmlLinks(config, text, opts);
   }
-  // C2: every row a link is printed on, across the whole page (not only the items kept), counts towards its last date;
-  // rows that print different dates leave it with none. The Grab reads a page the same way.
-  const rowDates = new Map<string, Set<string>>();
-  for (const d of items) { const r = rowLastDate(d.title, d.rowText, d.rowTextEnds); if (r) rowDates.set(d.href, (rowDates.get(d.href) ?? new Set()).add(r)); }
+  // Every row a link is printed on, across the whole page (not only the items kept), is read on its own; a row never
+  // gets another row's date (borrowing fix, 22 Nov 2026). The link has a date only when every row prints the same one
+  // (linkRowsDate). The Grab reads a page the same way.
+  const linkRows = new Map<string, LinkRow[]>();
+  for (const d of items) linkRows.set(d.href, [...(linkRows.get(d.href) ?? []), { linkText: d.title, after: d.rowText, afterEnds: d.rowTextEnds }]);
   items = items.slice(0, MAX_ITEMS_PER_SOURCE).map((d) => {
     // Who the title names, the Grab's way (D1): the CMS's own organisations first, then a common body or the
     // body's own opening words by name only (never an ID), then the registry. An ID the adapter read is kept
@@ -84,9 +85,15 @@ async function readSource(config: MultiSourceConfig, fetchOne: FetchOne, now: st
       // A date is kept only when the item's own row prints it after "Last Date": its title, or the text after its
       // link up to the row's end, as the Grab reads it (C2). The adapters' nearby date may be the next row's (real
       // pages, 21 Nov 2026), so it is never used.
-      nearbyDate: rowDates.get(d.href)?.size === 1 ? [...rowDates.get(d.href)!][0] : undefined,
-      rowDateConflict: (rowDates.get(d.href)?.size ?? 0) > 1,
-      rowDatesSeen: [...(rowDates.get(d.href) ?? [])].sort(),
+      ...(() => {
+        const r = linkRowsDate(linkRows.get(d.href) ?? []);
+        return {
+          nearbyDate: r.state === "DATE" ? r.date : undefined,
+          rowDateConflict: r.state === "CONFLICT",
+          rowDateAmbiguous: r.state === "AMBIGUOUS",
+          rowDatesSeen: r.state === "CONFLICT" || r.state === "AMBIGUOUS" ? r.dates : [],
+        };
+      })(),
       // A notice number is identity only when one was printed; never the title standing in for it.
       normalizedNotifNumber: d.notificationNumber && organizationId ? noticeKey(d.notificationNumber) ?? "" : "",
     };
@@ -102,6 +109,8 @@ async function readSource(config: MultiSourceConfig, fetchOne: FetchOne, now: st
 export const ROW_LAST_DATE = "last-date:";
 /** Rows of one link that printed different last dates: "last-date-conflict:YYYY-MM-DD,YYYY-MM-DD" (none is taken). */
 export const ROW_LAST_DATE_CONFLICT = "last-date-conflict:";
+/** Rows of one link some of which printed no last date of their own: "last-date-ambiguous:YYYY-MM-DD,…" (none is taken). */
+export const ROW_LAST_DATE_AMBIGUOUS = "last-date-ambiguous:";
 
 const fingerprint = (d: RawDiscovery) => d.sourceUrlFingerprint || createHash("sha256").update(d.href).digest("hex").slice(0, 24);
 
@@ -171,16 +180,26 @@ async function saveLead(c: DiscoveryCluster, kind: "NEW" | "UPDATE", jobs: CmsJo
     }
   }
   let sourcesAdded = 0;
-  // C2: one link printed on several rows of a page (a form and its re-opening, a correction form) can carry different
-  // last dates. Those are not resolved: that link gets no row date this run, and a date stored before is cleared.
-  const rowDates = new Map<string, Set<string>>();
-  const conflicted = new Set(hits.filter((h) => h.rowDateConflict).map(fingerprint));
-  for (const h of hits) for (const d of h.rowDateConflict ? h.rowDatesSeen ?? [] : h.nearbyDate ? [h.nearbyDate] : []) rowDates.set(fingerprint(h), (rowDates.get(fingerprint(h)) ?? new Set()).add(d));
+  // One link (one stored source) may stand for several rows: on one page (a form and its correction form, a
+  // re-opening, another year) or on two portals. Its row date is taken only when every one of those rows printed the
+  // same date of its own; rows that disagree are a conflict, and rows some of which print no date are ambiguous.
+  // Neither is resolved: no date this run, and a date stored before is cleared (borrowing fix, 22 Nov 2026).
+  const byPrint = new Map<string, RawDiscovery[]>();
+  for (const h of hits) byPrint.set(fingerprint(h), [...(byPrint.get(fingerprint(h)) ?? []), h]);
+  const verdict = (fp: string) => {
+    const hs = byPrint.get(fp) ?? [];
+    const dates = [...new Set(hs.flatMap((h) => (h.rowDateConflict || h.rowDateAmbiguous ? h.rowDatesSeen ?? [] : h.nearbyDate ? [h.nearbyDate] : [])))].sort();
+    if (hs.some((h) => h.rowDateAmbiguous) || (hs.some((h) => h.nearbyDate) && hs.some((h) => !h.nearbyDate && !h.rowDateConflict))) return { kind: "AMBIGUOUS" as const, dates };
+    if (hs.some((h) => h.rowDateConflict) || dates.length > 1) return { kind: "CONFLICT" as const, dates };
+    return dates.length === 1 ? { kind: "DATE" as const, dates } : { kind: "NONE" as const, dates };
+  };
   for (const h of hits) {
-    const dates = rowDates.get(fingerprint(h));
-    const conflict = conflicted.has(fingerprint(h)) || (!!dates && dates.size > 1);
-    // A conflict is stored as such, with the dates (said in the inbox, never resolved): "last-date-conflict:d1,d2".
-    const rowDate = conflict ? `${ROW_LAST_DATE_CONFLICT}${[...(dates ?? [])].sort().join(",")}` : dates?.size === 1 ? `${ROW_LAST_DATE}${[...dates][0]}` : null;
+    const v = verdict(fingerprint(h));
+    const conflict = v.kind === "CONFLICT" || v.kind === "AMBIGUOUS";
+    // A conflict or an ambiguity is stored as such, with the dates (said in the inbox, never resolved).
+    const rowDate = v.kind === "CONFLICT" ? `${ROW_LAST_DATE_CONFLICT}${v.dates.join(",")}`
+      : v.kind === "AMBIGUOUS" ? `${ROW_LAST_DATE_AMBIGUOUS}${v.dates.join(",")}`
+      : v.kind === "DATE" ? `${ROW_LAST_DATE}${v.dates[0]}` : null;
     const r = await sql`
       INSERT INTO discovery_lead_sources (lead_id, source_id, source_name, source_tier, listing_url, item_url, item_fingerprint, pdf_url,
         title_seen, nearby_date, official, first_seen_at, last_seen_at)

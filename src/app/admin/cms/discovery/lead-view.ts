@@ -59,6 +59,9 @@ export function attention(lead: Lead): string[] {
   else if (d.state === "UNKNOWN" && lead.sources.some((s) => s.rowDateConflict?.length)) {
     const dates = [...new Set(lead.sources.flatMap((s) => s.rowDateConflict ?? []))].sort();
     out.push(`Its rows on a portal print different last dates (${dates.join(", ")}): none is taken; check the notice.`);
+  } else if (d.state === "UNKNOWN" && lead.sources.some((s) => s.rowDateAmbiguous)) {
+    const dates = [...new Set(lead.sources.flatMap((s) => s.rowDateAmbiguous ?? []))].sort();
+    out.push(`Its link is listed on a portal for more than one announcement, not all of them with a last date${dates.length ? ` (dates printed: ${dates.join(", ")})` : ""}: which one a date belongs to is not known, so none is taken; check the notice.`);
   } else if (d.state === "UNKNOWN" && lead.kind === "NEW" && !not) out.push("No last date was printed with it on the portals: check the notice.");
   if (lead.match.kind === "POSSIBLE") out.push(lead.match.reason ? `Possible match: ${lead.match.reason}.` : "It may be a job already in the CMS.");
   if (lead.relatedLeads.length) out.push(`${lead.relatedLeads.length} other lead${lead.relatedLeads.length === 1 ? "" : "s"} may be the same recruitment (titles alike, not merged).`);

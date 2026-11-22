@@ -104,9 +104,14 @@ export function nonRecruitment(title: string): NonRecruitment | null {
 export type Deadline = "OPEN" | "LAST_DATE_PASSED" | "UNKNOWN" | "NOT_APPLICABLE";
 export interface DeadlineFact { state: Deadline; lastDate?: string; why: string }
 
-/** A lead's deadline from its titles and its sources' own row dates (C2). */
-export function leadDeadline(lead: { kind: "NEW" | "UPDATE"; title: string; sources: Array<{ titleSeen: string; rowLastDate?: string | null }> }, today?: string): DeadlineFact {
-  return deadlineOf(lead.kind, [lead.title, ...lead.sources.map((s) => s.titleSeen)], today, lead.sources.map((s) => s.rowLastDate));
+/**
+ * A lead's deadline from its own title and its sources' own row dates (C2). A source whose link stood for several
+ * rows that disagree or do not all print a date lends nothing, not even the date in the title first seen for it,
+ * which may be another announcement's (borrowing fix, 22 Nov 2026). The lead's own title is its own row's.
+ */
+export function leadDeadline(lead: { kind: "NEW" | "UPDATE"; title: string; sources: Array<{ titleSeen: string; rowLastDate?: string | null; rowDateConflict?: string[]; rowDateAmbiguous?: string[] }> }, today?: string): DeadlineFact {
+  const lends = lead.sources.filter((s) => !s.rowDateConflict && !s.rowDateAmbiguous);
+  return deadlineOf(lead.kind, [lead.title, ...lends.map((s) => s.titleSeen)], today, lends.map((s) => s.rowLastDate));
 }
 
 /** Update kinds whose row's "Last Date" is the window the update is about. */

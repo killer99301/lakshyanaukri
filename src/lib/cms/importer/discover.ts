@@ -41,6 +41,8 @@ export interface FoundJob {
   applications: "OPEN" | "LAST_DATE_PASSED" | "UNKNOWN";
   /** C2: the different last dates this link's rows print; none is chosen. */
   lastDateConflict?: string[];
+  /** This link is printed on several rows, not all with a last date of their own: the dates printed, none taken. */
+  lastDateAmbiguous?: string[];
   /** The recruiting body's own site (a listed host or a government domain), or a portal. */
   official: boolean;
   /** A standalone eligibility exam (UGC NET, CTET, a TET or SET, GATE): kept and shown as found, never a recruitment. */
@@ -108,7 +110,7 @@ export const officialHost = (host: string | null) => !!host && (
 // The older readers look 100 characters either side of a link, which on a tight list is the previous row's
 // "Last Date : 11/11/2026". The finder reads only the link's own text and what follows it in its row.
 // The date readers are pure and shared with the inbox (discovery/dates.ts, D1).
-import { firstDate, labelledLastDate, rowLastDate, todayInIndia } from "@/lib/cms/discovery/dates";
+import { firstDate, labelledLastDate, labelledLastDates, linkRowsDate, rowLastDate, todayInIndia, type LinkRow } from "@/lib/cms/discovery/dates";
 import { nonRecruitment, type NonRecruitment } from "@/lib/cms/discovery/lead-facts";
 export { firstDate, labelledLastDate, todayInIndia };
 
@@ -230,7 +232,7 @@ export async function discoverFromPage(opts: {
   const got = listing.got;
   if (!/html/i.test(got.contentType)) return { ok: false, error: "That address is not a web page (a PDF goes straight into Smart intake)" };
 
-  const rowDates = new Map<string, Set<string>>();
+  const linkRows = new Map<string, LinkRow[]>();
   const seen = new Set<string>();
   const found: FoundJob[] = [];
   const jobs: CmsJob[] = opts.jobs.map((j) => ({ organizationId: "", organizationName: null, notificationNumber: null, year: null, ...j }));
@@ -246,9 +248,8 @@ export async function discoverFromPage(opts: {
     // The collector's own rules (Stage 1): menus, courses and links with no recruitment or update wording are not leads.
     const verdict = classifyLink(link.text, link.href);
     if ("skip" in verdict) continue;
-    // C2: every row a link is printed on counts towards its last date; rows that disagree leave it with none.
-    const rowDate = rowLastDate(link.text, link.after, link.afterEnds);
-    if (rowDate) rowDates.set(key, (rowDates.get(key) ?? new Set()).add(rowDate));
+    // Every row a link is printed on is read on its own (the first is the one shown); none lends another its date.
+    linkRows.set(key, [...(linkRows.get(key) ?? []), { linkText: link.text, after: link.after, afterEnds: link.afterEnds }]);
     if (seen.has(key) || full) continue;
     seen.add(key);
     const title = verdict.title;
@@ -287,18 +288,19 @@ export async function discoverFromPage(opts: {
       ...(match.differentNotice?.length ? { differentNotice: match.differentNotice } : {}),
     });
   }
-  // C2: a link's last date from all its rows on the page; rows that disagree are not resolved (the collector does the same).
+  // The shown row's date is its own (borrowing fix, 22 Nov 2026), and the portal collector reads it the same way:
+  // a date in its own link text stands; a date after its link stands only when the link is printed on that row alone,
+  // or every row of it prints the same date. Otherwise none, with why. Another row's date is never given to it.
   for (const f of found) {
-    const dates = rowDates.get(f.url);
-    if ((dates?.size ?? 0) > 1) {
-      delete f.lastDate; delete f.date;
-      f.applications = "UNKNOWN";
-      f.lastDateConflict = [...dates!].sort();
-    } else if (dates?.size === 1 && !f.lastDate) {
-      f.lastDate = [...dates][0];
-      f.date ??= f.lastDate;
-      f.applications = f.lastDate < today ? "LAST_DATE_PASSED" : "OPEN";
-    }
+    const rows = linkRows.get(f.url) ?? [];
+    if (rows.length < 2 || labelledLastDates(rows[0].linkText).length) continue;
+    const r = linkRowsDate(rows);
+    // Nothing to clear when every row agrees, or when no row prints a "Last Date" at all (nothing could be borrowed).
+    if (r.state === "DATE" || r.state === "NONE") continue;
+    delete f.lastDate; delete f.date;
+    f.applications = "UNKNOWN";
+    if (r.state === "CONFLICT") f.lastDateConflict = r.dates;
+    if (r.state === "AMBIGUOUS" && r.dates.length) f.lastDateAmbiguous = r.dates;
   }
   return { ok: true, page: got.finalUrl, found };
 }

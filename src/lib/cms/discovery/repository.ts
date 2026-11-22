@@ -17,14 +17,16 @@ export const LEAD_STATUSES = ["NEW", "PROCESSING", "READY_FOR_REVIEW", "NEEDS_SO
 export type LeadStatus = (typeof LEAD_STATUSES)[number];
 
 /** A stored row date: marked ("last-date:YYYY-MM-DD", C2) is the row's own "Last Date"; anything else is an older reader's nearby date, shown but never used. */
-export function rowDateOf(stored: string | null): { nearbyDate: string | null; rowLastDate: string | null; rowDateConflict?: string[] } {
+export function rowDateOf(stored: string | null): { nearbyDate: string | null; rowLastDate: string | null; rowDateConflict?: string[]; rowDateAmbiguous?: string[] } {
   const m = stored ? /^last-date:(\d{4}-\d{2}-\d{2})$/.exec(stored) : null;
   if (m) return { nearbyDate: m[1], rowLastDate: m[1] };
   const c = stored ? /^last-date-conflict:((?:\d{4}-\d{2}-\d{2},?)+)$/.exec(stored) : null;
   if (c) return { nearbyDate: null, rowLastDate: null, rowDateConflict: c[1].split(",").filter(Boolean) };
+  const a = stored ? /^last-date-ambiguous:((?:\d{4}-\d{2}-\d{2},?)*)$/.exec(stored) : null;
+  if (a) return { nearbyDate: null, rowLastDate: null, rowDateAmbiguous: a[1].split(",").filter(Boolean) };
   return { nearbyDate: stored, rowLastDate: null };
 }
-export interface LeadSource { sourceId: string; sourceName: string; tier: number; listingUrl: string; itemUrl: string; pdfUrl: string | null; titleSeen: string; nearbyDate: string | null; /** The "Last Date" this source's own row printed (C2); null for an older, unmarked value, which may be a neighbour's. */ rowLastDate?: string | null; /** C2: this source's rows printed these different last dates; none is taken. */ rowDateConflict?: string[]; official: boolean; firstSeenAt: string; lastSeenAt: string; seenRuns: number }
+export interface LeadSource { sourceId: string; sourceName: string; tier: number; listingUrl: string; itemUrl: string; pdfUrl: string | null; titleSeen: string; nearbyDate: string | null; /** The "Last Date" this source's own row printed (C2); null for an older, unmarked value, which may be a neighbour's. */ rowLastDate?: string | null; /** C2: this source's rows printed these different last dates; none is taken. */ rowDateConflict?: string[]; /** This link stood for several rows, not all with a date of their own: none is taken, and its first-seen title's date is not used either. */ rowDateAmbiguous?: string[]; official: boolean; firstSeenAt: string; lastSeenAt: string; seenRuns: number }
 export interface Lead {
   id: string; key: string; kind: "NEW" | "UPDATE"; title: string;
   organizationId: string | null; organizationName: string | null; notificationNumber: string | null;

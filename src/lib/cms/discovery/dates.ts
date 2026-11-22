@@ -63,5 +63,28 @@ export function rowLastDate(linkText: string, after?: string, afterEnds?: "ROW_E
   if (labelledLastDates(linkText).length) return labelledLastDate(linkText);
   return after && afterEnds === "ROW_END" ? labelledLastDate(after) : undefined;
 }
+/** One row a link is printed on: the link's own text, and the text after it with where that text stopped. */
+export interface LinkRow { linkText: string; after?: string; afterEnds?: "ROW_END" | "NEXT_LINK" | "LIMIT" }
+/**
+ * What a link's rows on one page say about its last date (borrowing fix, 22 Nov 2026). Each row's date is its own
+ * (rowLastDate); a row is never given another row's date. Sharing a link does not make two rows one announcement
+ * (a form and its correction form, a re-opening, another year, the mains): so a date stands for the link only when
+ * EVERY row prints its own and they all agree. Rows that print different dates are a conflict; a link some of whose
+ * rows print no date is ambiguous (which announcement the date belongs to is not known). Neither gives a date.
+ */
+export type LinkRowsDate =
+  | { state: "DATE"; date: string }
+  | { state: "NONE" }
+  | { state: "CONFLICT"; dates: string[] }
+  | { state: "AMBIGUOUS"; dates: string[]; rows: number };
+export function linkRowsDate(rows: LinkRow[]): LinkRowsDate {
+  const own = rows.map((r) => rowLastDate(r.linkText, r.after, r.afterEnds));
+  const dated = own.filter((d): d is string => !!d);
+  if (!dated.length) return { state: "NONE" };
+  const dates = [...new Set(dated)].sort();
+  if (dated.length < rows.length) return { state: "AMBIGUOUS", dates, rows: rows.length };
+  return dates.length === 1 ? { state: "DATE", date: dates[0] } : { state: "CONFLICT", dates };
+}
+
 /** Today's date in India. */
 export const todayInIndia = (now = Date.now()) => new Date(now + 5.5 * 3600_000).toISOString().slice(0, 10);
