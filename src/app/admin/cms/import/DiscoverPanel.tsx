@@ -106,7 +106,8 @@ export function FoundRow({ f, onPick }: { f: FoundJob; onPick: (job: FoundJob) =
         <a href={f.url} target="_blank" rel="noopener noreferrer" style={{ color: C.text, textDecoration: "none" }}>{f.title}</a>
         <div style={{ color: C.muted, fontSize: 11 }}>
           {new URL(f.url).host}{f.official ? " · the body's own site" : " · portal or news site: research only"}
-          {f.organizationName ? ` · ${f.organizationName}` : f.organizationUnclear?.length ? ` · organisation unclear: ${f.organizationUnclear.join(" or ")}` : " · organisation not recognised"}{f.notificationNumber ? ` · notice ${f.notificationNumber}` : ""}
+          {f.organizationName && f.organizationUnclear?.length ? ` · ${f.organizationName} · organisation unclear: held under ${f.organizationUnclear.length} CMS organisations (${f.organizationUnclear.join(" or ")}), none chosen`
+            : f.organizationName ? ` · ${f.organizationName}` : f.organizationUnclear?.length ? ` · organisation unclear: ${f.organizationUnclear.join(" or ")}` : " · organisation not recognised"}{f.notificationNumber ? ` · notice ${f.notificationNumber}` : ""}
         </div>
         {(() => { const a = applicationsLine(f); return (
           <div data-found-applications={f.applications ?? "UNKNOWN"} style={{ color: a.tone === "warn" ? C.amber : C.muted, fontSize: 11 }}>{a.text}</div>

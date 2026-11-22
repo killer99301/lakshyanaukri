@@ -49,6 +49,8 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     const result = await createReadingJob({
       adminId: guard.adminId, mode, recruitmentId: str(body.recruitmentId), sources,
       newJob: newJob ? { ...newJob, recruitmentYear: Number(newJob.recruitmentYear) } as never : undefined,
+      // D2: the lead Smart intake was opened from; the server checks it (never trusted as sent).
+      leadId: typeof body.leadId === "string" ? body.leadId : null,
     });
     return NextResponse.json(result, { status: 201 });
   } catch (err) {

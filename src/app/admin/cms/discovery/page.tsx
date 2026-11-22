@@ -15,6 +15,8 @@ import Link from "next/link";
 import type { Lead } from "@/lib/cms/discovery/repository";
 import { C, PANEL, inputStyle, labelStyle } from "../import/ui";
 import { LeadCard, type ReviewAction } from "./LeadCard";
+import { PreparePanel } from "./PreparePanel";
+import { SchedulePanel } from "./SchedulePanel";
 import { CheckPortals } from "./CheckPortals";
 import { STATUS_LABEL } from "./lead-view";
 
@@ -51,7 +53,10 @@ export default function NewJobsFound() {
     const d = await res.json().catch(() => ({}));
     setBusy(null);
     if (!res.ok) { setErr(d.error ?? `HTTP ${res.status}`); return; }
-    setSaved(`Saved: “${lead.title.slice(0, 80)}” is now ${STATUS_LABEL[(d.lead as Lead).status]}.`);
+    const o = d.outcome as { state: string; why?: string } | undefined;
+    setSaved(action === "PREPARE"
+      ? (o?.state === "READY" ? `Prepared: “${lead.title.slice(0, 80)}” has a prepared import waiting for your review.` : `Not prepared: ${o?.why ?? "see the lead"}`)
+      : `Saved: “${lead.title.slice(0, 80)}” is now ${STATUS_LABEL[(d.lead as Lead).status]}.`);
     setReload((n) => n + 1);
   };
 
@@ -64,6 +69,8 @@ export default function NewJobsFound() {
         until you bring a lead into Smart intake and save it there. Update leads (results, admit cards, extensions) are also listed in <Link href="/admin/cms/updates" style={{ color: C.accent }}>Updates needed</Link>.
       </p>
       <CheckPortals onDone={() => setReload((n) => n + 1)} />
+      <SchedulePanel />
+      <PreparePanel onDone={() => setReload((n) => n + 1)} />
       <div data-lead-filters style={{ ...PANEL, padding: 12, display: "flex", gap: 10, flexWrap: "wrap", marginBottom: 12 }}>
         <label style={{ flex: "1 1 180px" }}><span style={labelStyle}>Status</span>
           <select aria-label="Status" value={status} onChange={(e) => setStatus(e.target.value)} style={inputStyle}>

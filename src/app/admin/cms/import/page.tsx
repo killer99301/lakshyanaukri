@@ -233,6 +233,9 @@ function Importer() {
   // An LN Update opens in the grouped Update review (CMS 2.0 R1); the classic review stays one click away.
   const [classic, setClassic] = useState(false);
   const [overrideReason, setOverrideReason] = useState("");
+  // D2: the server refused a save because the lead this import came from cannot be recorded; the admin decides.
+  const [leadAsk, setLeadAsk] = useState<string | null>(null);
+  const [leadSkipReason, setLeadSkipReason] = useState("");
   const [applied, setApplied] = useState<{ recruitmentId: string; replayed: boolean; openedForEditing?: boolean; announcements?: { saved: boolean; done: string[]; error?: string } } | null>(null);
   // A long document's reading (stage B2.3): its id is in the address (?job=…), so a reload or a return carries on.
   const jobParam = params.get("job");
@@ -250,6 +253,21 @@ function Importer() {
     setConfirmVerified(false);
     if (title) setReadingTitle(title);
   };
+
+  // D3: ?prepared=<importId> opens a lead's automatically prepared preview for review: an ordinary stored preview,
+  // reviewed and saved here as any other (its lead recorded by D2 at the save). Nothing was saved before.
+  const preparedId = params.get("prepared");
+  const [preparedNote, setPreparedNote] = useState<string | null>(null);
+  useEffect(() => {
+    if (!preparedId || !/^[0-9a-f-]{36}$/i.test(preparedId)) return;
+    fetch(`/api/admin/cms/import/${preparedId}`).then((r) => r.json()).then((d) => {
+      const imp = d.import as { importId?: string; status?: string; proposal?: { meta?: { prepared?: unknown } } } | undefined;
+      if (!imp?.proposal?.meta?.prepared) { setPreparedNote("That prepared import was not found."); return; }
+      if (imp.status !== "PREVIEWED") { setPreparedNote(`That prepared import is ${String(imp.status).toLowerCase()}: prepare the lead again, or use Smart intake below.`); return; }
+      onReadingPreview({ importId: preparedId, proposal: imp.proposal }, null);
+      setPreparedNote("Prepared automatically from the lead's portal page and the official-looking notice it links. Every value is research until you check the official notice; nothing is saved until you save it.");
+    }).catch(() => setPreparedNote("That prepared import could not be loaded."));
+  }, [preparedId]);
 
   useEffect(() => {
     fetch("/api/admin/cms/import/switch").then((r) => r.json()).then((d) => setOn(d.on === true)).catch(() => setOn(false));
@@ -287,6 +305,7 @@ function Importer() {
         body: JSON.stringify({
           mode: recordId ? "EXISTING" : "NEW", recruitmentId: recordId ?? undefined, sources: list,
           newJob: recordId ? undefined : { ...newJob, recruitmentYear: Number(newJob.recruitmentYear), notificationNumber: newJob.notificationNumber || undefined },
+          ...(leadId ? { leadId } : {}),
         }),
       });
       const d = await res.json().catch(() => ({}));
@@ -341,6 +360,8 @@ function Importer() {
       };
     });
     f.set("sources", JSON.stringify(list));
+    // D2: the lead Smart intake was opened from; the server checks it before recording it on the import.
+    if (leadId) f.set("leadId", leadId);
     const res = await fetch("/api/admin/cms/import/preview", { method: "POST", body: f });
     const d = await res.json().catch(() => ({}));
     setBusy(false);
@@ -364,17 +385,22 @@ function Importer() {
   const needsVerifiedConfirm = items.some((i) => ticked.has(i.id) && i.action === "REPLACE_VERIFIED");
   const duplicates = preview?.proposal.meta.duplicates ?? [];
 
-  const apply = async () => {
+  const apply = async (withoutLead?: string) => {
     if (!preview) return;
     setBusy(true);
     setErr(null);
     const res = await fetch(`/api/admin/cms/import/${preview.importId}/apply`, {
       method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ selected: [...ticked], confirmReplaceVerified: confirmVerified, ...(overrideReason.trim() ? { override: { reason: overrideReason.trim() } } : {}) }),
+      body: JSON.stringify({ selected: [...ticked], confirmReplaceVerified: confirmVerified, ...(overrideReason.trim() ? { override: { reason: overrideReason.trim() } } : {}),
+        ...(withoutLead ? { withoutLeadLink: { reason: withoutLead } } : {}) }),
     });
     const d = await res.json().catch(() => ({}));
     setBusy(false);
-    if (!res.ok) { setErr(d.error ?? `HTTP ${res.status}`); return; }
+    if (!res.ok) {
+      if (d.code === "LEAD_INVALID" || d.code === "LEAD_LINK_UNAVAILABLE") { setLeadAsk(d.error ?? "The lead cannot be recorded."); return; }
+      setErr(d.error ?? `HTTP ${res.status}`); return;
+    }
+    setLeadAsk(null);
     setApplied(d);
   };
   const discard = async () => {
@@ -424,6 +450,7 @@ function Importer() {
         </div>
       ) : (
         <>
+          {preparedNote && <div role="status" data-prepared-note style={{ ...PANEL, padding: 12, marginBottom: 12, fontSize: 12, color: C.amber }}>{preparedNote}</div>}
           {leadId && <LeadHandoff leadId={leadId} onLead={onLead} />}
           {!preview && !reading && !recordId && !leadId && <DiscoverPanel onPick={pickFound} />}
           {!preview && !reading && <OpenReadings />}
@@ -529,6 +556,17 @@ function Importer() {
               onSave={() => { void apply(); }}
               onBack={() => { void discard(); }}
             />
+          )}
+          {preview && leadAsk && (
+            <div role="alert" data-lead-link-ask style={{ ...PANEL, padding: 14, marginTop: 12, display: "grid", gap: 8, fontSize: 13, color: C.text, borderColor: `${C.amber}88` }}>
+              <div style={{ color: C.amber }}>{leadAsk}</div>
+              <input aria-label="Why save without recording the lead" value={leadSkipReason} onChange={(e) => setLeadSkipReason(e.target.value)} maxLength={500}
+                placeholder="Why save without recording the lead (at least 10 characters)" style={inputStyle} />
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                <button data-lead-link-skip disabled={busy || leadSkipReason.trim().length < 10} onClick={() => { void apply(leadSkipReason.trim()); }} style={quietBtn}>Save without recording the lead</button>
+                <button onClick={() => setLeadAsk(null)} style={{ ...quietBtn, color: C.muted, borderColor: C.border }}>Stop: nothing is saved</button>
+              </div>
+            </div>
           )}
         </>
       )}

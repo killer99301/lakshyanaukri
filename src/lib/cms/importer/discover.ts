@@ -130,65 +130,21 @@ export const officialHost = (host: string | null) => !!host && (
 // ── Dates in a listing row (listing finder, SarkariResult 10 Nov) ──
 // The older readers look 100 characters either side of a link, which on a tight list is the previous row's
 // "Last Date : 11/11/2026". The finder reads only the link's own text and what follows it in its row.
-const MONTHS: Record<string, string> = { jan: "01", feb: "02", mar: "03", apr: "04", may: "05", jun: "06", jul: "07", aug: "08", sep: "09", oct: "10", nov: "11", dec: "12" };
-function isoDate(d: string, m: string, y: string): string | undefined {
-  const iso = `${y}-${m.padStart(2, "0")}-${d.padStart(2, "0")}`;
-  const t = new Date(`${iso}T00:00:00Z`);
-  return !isNaN(t.getTime()) && t.toISOString().slice(0, 10) === iso ? iso : undefined;
-}
-/** The first date in a text: 13/11/2026, 13-11-2026, 13.11.2026 or 13 Nov 2026. */
-export function firstDate(text: string): string | undefined {
-  const re = /\b(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})\b|\b(\d{1,2})(?:st|nd|rd|th)?[\s-]+([A-Za-z]{3,9})[\s,-]+(\d{4})\b/g;
-  for (let m = re.exec(text); m; m = re.exec(text)) {
-    const month = m[1] ? m[2] : MONTHS[m[5].slice(0, 3).toLowerCase()];
-    const iso = month ? (m[1] ? isoDate(m[1], month, m[3]) : isoDate(m[4], month, m[6])) : undefined;
-    if (iso) return iso;
-  }
-  return undefined;
-}
-/** The date a "Last Date" label gives ("Last Date : 13/11/2026", "Last Date Extended to 20/11/2026"); none for "Last Date : District Wise". */
-export function labelledLastDate(text: string): string | undefined {
-  const m = /\blast\s+date\b(.{0,40})/i.exec(text);
-  if (!m) return undefined;
-  // The date must come straight after the label, not after other words ("Last Date : District Wise, posted 05/11/2026").
-  if (!/^[\s:\-–|]*(?:(?:is|extended|extend|revised|now)\b[\s:\-–]*)*(?:(?:to|till|upto|up to)\b[\s:\-–]*)?\d/i.test(m[1])) return undefined;
-  return firstDate(m[1]);
-}
-/** Today's date in India. */
-export const todayInIndia = (now = Date.now()) => new Date(now + 5.5 * 3600_000).toISOString().slice(0, 10);
+// The date readers are pure and shared with the inbox (discovery/dates.ts, D1).
+import { firstDate, labelledLastDate, todayInIndia } from "@/lib/cms/discovery/dates";
+export { firstDate, labelledLastDate, todayInIndia };
 
 // ── Organisations ──
-// Common bodies the registry has no entry for, recognised by their own unmistakable names, only to show the
-// admin a name: no ID is made up, so nothing is matched by them. Ambiguous acronyms (CWC, NTPC, HCL) are left out.
-const COMMON_BODIES: Array<[RegExp, string]> = [
-  [/\blic\s+(?:hfl|housing\s+finance)\b/i, "LIC Housing Finance Limited"],
-  [/\bindian\s+bank\b/i, "Indian Bank"],
-  [/\bsupreme\s+court\b/i, "Supreme Court of India"],
-  [/\bongc\b/i, "Oil and Natural Gas Corporation"],
-  [/\bisro\b/i, "Indian Space Research Organisation"],
-  [/\bbhel\b/i, "Bharat Heavy Electricals Limited"],
-  [/\bupsssc\b/i, "Uttar Pradesh Subordinate Services Selection Commission"],
-  [/\buppsc\b/i, "Uttar Pradesh Public Service Commission"],
-  [/\bupessc\b/i, "Uttar Pradesh Education Service Selection Commission"],
-  [/\bdsssb\b/i, "Delhi Subordinate Services Selection Board"],
-  [/\bhindustan\s+copper\b/i, "Hindustan Copper Limited"],
-  [/\bbhu\b|\bbanaras\s+hindu\s+university\b/i, "Banaras Hindu University"],
-  [/\bpgcil\b|\bpower\s+grid\s+corporation\b/i, "Power Grid Corporation of India"],
-  [/\brites\b/i, "RITES Limited"],
-  [/\bnpcil\b/i, "Nuclear Power Corporation of India"],
-  [/\bnicl\b|\bnational\s+insurance\s+company\b/i, "National Insurance Company Limited"],
-  [/\buiic\b|\bunited\s+india\s+insurance\b/i, "United India Insurance Company Limited"],
-  [/\bniacl\b|\bnew\s+india\s+assurance\b/i, "The New India Assurance Co. Ltd."],
-  [/\bafms\b/i, "Armed Forces Medical Services"],
-  [/\biffco\b/i, "Indian Farmers Fertiliser Cooperative (IFFCO)"],
-  [/\bbceceb?\b/i, "BCECE Board, Bihar"],
-  [/\bmpesb\b/i, "MP Employee Selection Board"],
-  [/\brsmssb\b/i, "Rajasthan Staff Selection Board"],
-  [/\bbtsc\b/i, "Bihar Technical Service Commission"],
-  [/\baiims\b/i, "All India Institute of Medical Sciences"],
-];
-export const commonBodyIn = (title: string) => COMMON_BODIES.find(([re]) => re.test(title))?.[1];
+// Common bodies (a name to show, never an ID) live in discovery/bodies.ts, shared with the portal collector (D1).
+import { commonBodyIn, instituteIn, structuralBodyIn } from "@/lib/cms/discovery/bodies";
+export { commonBodyIn, structuralBodyIn };
 
+const orderedWords = (t: string) => t.toLowerCase().replace(/[^a-z0-9 ]+/g, " ").split(/\s+/).filter((w) => w.length > 1).map((w) => w.replace(/s$/, ""));
+/** The words stand together in the title: their first places span no more than the words and one more. */
+function together(order: string[], need: string[]): boolean {
+  const at = need.map((w) => order.indexOf(w));
+  return at.every((i) => i >= 0) && Math.max(...at) - Math.min(...at) <= need.length;
+}
 const titleWords = (t: string) => new Set(t.toLowerCase().replace(/[^a-z0-9 ]+/g, " ").split(/\s+/).filter((w) => w.length > 1).map((w) => w.replace(/s$/, "")));
 /**
  * The CMS organisation a title names, so a lead carries the CMS's own ID ("LIC HFL …" is lic-hfl-apprentice, not
@@ -200,6 +156,7 @@ const titleWords = (t: string) => new Set(t.toLowerCase().replace(/[^a-z0-9 ]+/g
 export function cmsOrganisationIn(title: string, jobs: Array<{ organizationId: string; organizationName?: string | null }>): { id: string; name: string | null } | { ambiguous: string[] } | null {
   const lead = title.slice(0, 150);
   const words = titleWords(lead);
+  const order = orderedWords(lead);
   const acronyms = titleAcronyms(lead);
   const orgs = new Map<string, string | null>();
   for (const j of jobs) if (j.organizationId && !orgs.has(j.organizationId)) orgs.set(j.organizationId, j.organizationName ?? null);
@@ -211,7 +168,7 @@ export function cmsOrganisationIn(title: string, jobs: Array<{ organizationId: s
     if (idTokens.length && ofId.words.size && idTokens.every((w) => words.has(w))) score = idTokens.length;
     if (ofId.joined && words.has(ofId.joined)) score = Math.max(score, 2);
     const nameWords = [...bodyWords(null, name).words];
-    if (nameWords.length >= 2 && nameWords.every((w) => words.has(w))) score = Math.max(score, nameWords.length);
+    if (nameWords.length >= 2 && nameWords.every((w) => words.has(w)) && together(order, nameWords)) score = Math.max(score, nameWords.length);
     if ([...bodyAcronyms(name)].some((a) => acronyms.has(a))) score = Math.max(score, 2);
     if (name && VERIFIED_ALIASES.some((a) => a.title.test(lead) && a.body.test(name.trim()))) score = Math.max(score, 3);
     if (score) scored.push({ id, name, score });
@@ -220,6 +177,52 @@ export function cmsOrganisationIn(title: string, jobs: Array<{ organizationId: s
   const top = Math.max(...scored.map((c) => c.score));
   const best = scored.filter((c) => c.score === top);
   return best.length === 1 ? { id: best[0].id, name: best[0].name } : { ambiguous: best.map((c) => c.name ?? c.id) };
+}
+
+/** Who a listing title names, read the same way by the Grab and the portal collector (D1). */
+export interface RecognisedOrganisation {
+  /** An ID only for a CMS organisation or the registry's; never made up for a body named by name only. */
+  organizationId: string | null;
+  organizationName: string | null;
+  /** A body the title names that has no ID here (a name only), or the CMS bodies that fit equally. */
+  namedBody: string | null;
+  unclear: string[] | null;
+  how: "CMS" | "REGISTRY" | "NAMED" | "STRUCTURAL" | "AMBIGUOUS" | "NONE";
+}
+/**
+ * The CMS's own organisations first, so a lead carries the ID its jobs use; two CMS bodies that fit equally leave
+ * the lead unrecognised and nothing else is guessed. Then a common body by name (never an ID), then the registry,
+ * then the body's own opening words ("Allahabad High Court"). The leading 150 characters only, not a row's cells.
+ */
+export function recogniseOrganisation(title: string, jobs: Array<{ organizationId: string; organizationName?: string | null }>): RecognisedOrganisation {
+  const lead = title.slice(0, 150);
+  const found0 = cmsOrganisationIn(lead, jobs);
+  const opening = /^[A-Za-z]{3,}/.exec(lead)?.[0].toLowerCase();
+  const registry = detectOrgFromText(lead);
+  if (found0 && "id" in found0 && registry && registry !== found0.id && opening === registry && !bodyAcronyms(found0.name).has(opening) && !found0.id.split("-").includes(opening)) {
+    return { organizationId: registry, organizationName: ORG_NAMES[registry] ?? registry.toUpperCase(), namedBody: null, unclear: null, how: "REGISTRY" };
+  }
+  if (found0 && "id" in found0) {
+    return { organizationId: found0.id, organizationName: found0.name ?? ORG_NAMES[found0.id] ?? found0.id.toUpperCase(), namedBody: null, unclear: null, how: "CMS" };
+  }
+  if (found0 && "ambiguous" in found0) {
+    // The body whose ID the title opens with wins a tie ("IBPS RRB …" is IBPS's, not the railway boards').
+    const first = /^[A-Za-z]+/.exec(lead)?.[0].toLowerCase();
+    const lead0 = first ? jobs.find((j) => j.organizationId === first) : undefined;
+    if (lead0) return { organizationId: lead0.organizationId, organizationName: lead0.organizationName ?? ORG_NAMES[lead0.organizationId] ?? lead0.organizationId.toUpperCase(), namedBody: null, unclear: null, how: "CMS" };
+    const names = new Set(found0.ambiguous.map((n) => n.replace(/\([^)]*\)/g, " ").replace(/\s+/g, " ").trim().toLowerCase()));
+    const same = names.size === 1 ? found0.ambiguous.reduce((a, b) => (a.length <= b.length ? a : b)) : null;
+    return { organizationId: null, organizationName: same, namedBody: same ?? found0.ambiguous.join(" / "), unclear: found0.ambiguous, how: "AMBIGUOUS" };
+  }
+  const institute = instituteIn(lead);
+  if (institute) return { organizationId: null, organizationName: institute, namedBody: institute, unclear: null, how: "STRUCTURAL" };
+  const common = commonBodyIn(lead);
+  if (common) return { organizationId: null, organizationName: common, namedBody: common, unclear: null, how: "NAMED" };
+  const reg = detectOrgFromText(lead);
+  if (reg) return { organizationId: reg, organizationName: ORG_NAMES[reg] ?? reg.toUpperCase(), namedBody: null, unclear: null, how: "REGISTRY" };
+  const own = structuralBodyIn(lead);
+  if (own) return { organizationId: null, organizationName: own, namedBody: own, unclear: null, how: "STRUCTURAL" };
+  return { organizationId: null, organizationName: null, namedBody: null, unclear: null, how: "NONE" };
 }
 
 export async function discoverFromPage(opts: {
@@ -263,16 +266,13 @@ export async function discoverFromPage(opts: {
     const host = hostOf(key);
     // The organisation from the title only (the leading part, not a table row's cells): the CMS's own
     // organisations first, so a lead carries the ID its jobs use; then the registry, as the collector reads it.
-    const lead = title.slice(0, 150);
-    const found0 = cmsOrganisationIn(lead, jobs);
-    const cmsOrg = found0 && "id" in found0 ? found0 : null;
-    const unclear = found0 && "ambiguous" in found0 ? found0.ambiguous : null;
-    const common = cmsOrg || unclear ? undefined : commonBodyIn(lead);
-    // Two CMS bodies fit equally: none is chosen, and nothing else is guessed in its place.
-    const orgId = cmsOrg?.id ?? (common || unclear ? null : detectOrgFromText(lead) ?? null);
-    const orgName = cmsOrg ? (cmsOrg.name ?? ORG_NAMES[cmsOrg.id] ?? cmsOrg.id.toUpperCase()) : orgId ? ORG_NAMES[orgId] ?? orgId.toUpperCase() : common ?? null;
+    const org = recogniseOrganisation(title, jobs);
+    const orgId = org.organizationId;
+    const orgName = org.organizationName;
+    const unclear = org.unclear;
+    const common = org.how === "NAMED" || org.how === "STRUCTURAL" ? org.namedBody : null;
     const notice = extractNotificationNumber(title) ?? null;
-    const match = matchLead({ organizationId: orgId, organizationName: orgId ? orgName : null, title, notificationNumber: notice, namedBody: common ?? unclear?.join(" / ") ?? null }, jobs);
+    const match = matchLead({ organizationId: orgId, organizationName: orgId ? orgName : null, title, notificationNumber: notice, namedBody: org.namedBody }, jobs);
     // Dates from this row only: the link's text, then what follows it before the next link.
     const row = `${link.text} ${link.after ?? ""}`;
     const lastDate = labelledLastDate(row);

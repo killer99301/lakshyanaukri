@@ -171,10 +171,12 @@ test("FC12 common bodies get a readable name; ambiguous ones and ties are not gu
   assert.equal(byUrl("hcl-apprentice").organizationName, "Hindustan Copper Limited");
   assert.equal(byUrl("bhu-non-teaching").organizationName, "Banaras Hindu University");
   assert.equal(byUrl("dsssb-district").organizationName, "Delhi Subordinate Services Selection Board", "not Delhi University");
-  assert.equal(byUrl("bihar-vidhan-sabha").organizationName, undefined, "not a listed body: left unrecognised");
-  // Was 7 of 60 on the live page. Left unrecognised here: bodies with no unmistakable name in the list.
+  // D1 (21 Nov 2026): the shared body list names more bodies, by name only (never an ID).
+  assert.equal(byUrl("bihar-vidhan-sabha").organizationName, "Bihar Vidhan Sabha", "named by its own words (D1)");
+  assert.equal(byUrl("bihar-vidhan-sabha").organizationId, undefined, "a name only: no ID");
+  // Was 7 of 60 on the live page, then 6. Left unrecognised here: titles that name no recruiting body.
   assert.deepEqual(found.filter((f) => !f.organizationName).map((f) => f.title.split(" Online")[0].split(" |")[0]),
-    ["Bihar Vidhan Sabha JSA and Office Attendant Post", "NTA CSIR UGC NET December 2026", "UP Anganwadi Helper", "UP ECCE Educator Kanpur Nagar", "Dr. RMLIMS Non Teaching Various Post", "ICSIL Data Entry Operator DEO Post"]);
+    ["UP Anganwadi Helper", "UP ECCE Educator Kanpur Nagar"]);
   assert.deepEqual(cmsOrganisationIn("Alpha Beta Recruitment 2026", [{ organizationId: "alpha", organizationName: null }, { organizationId: "beta", organizationName: null }]), { ambiguous: ["alpha", "beta"] }, "a tie recognises neither");
 });
 test("FC13 an Indian Bank job in the CMS is recognised by its own ID and matched", async () => {

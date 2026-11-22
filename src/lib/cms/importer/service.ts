@@ -45,10 +45,13 @@ import { PAGELESS_KINDS } from "@/lib/vacancy-table";
 import { statesVacancyCount } from "@/lib/cms/importer/vacancy-count";
 import { fieldEvidence, type FieldEvidence } from "@/lib/cms/importer/field-evidence";
 import {
-  ImportApplyError, appliedImportsFor, applyImport, applyImportWithAnnouncements, claimsFor, discardImport, fieldStates, fieldValue, findServerFetch, firstImportAt, getImport,
+  ImportApplyError, appliedImportsFor, applyImport, applyImportWithAnnouncements, claimsFor, discardImport as discardStoredImport, fieldStates, fieldValue, findServerFetch, firstImportAt, getImport,
   isImportedJob, jobBasis, recordDecision, retrievalsFor, revokeDecision, storePreview, type EditingStep, type JobBasis, type NewRetrieval,
+  type LeadLinkSpec,
 } from "@/lib/cms/importer/repository";
 import { isPublisher, logPublicationRefusal, notAPublisherMessage } from "@/lib/cms/publication-policy";
+import { checkLeadForImport, linkage, type LeadProvenance } from "@/lib/cms/discovery/links";
+import { prepareState, preparationDiscardedStatement, preparationUsedStatement } from "@/lib/cms/discovery/prepare-state";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -223,10 +226,15 @@ export async function previewImport(opts: {
   deadline?: number;
   /** For tests: the waits between resends of a request refused for load. */
   retryBackoffMs?: number[];
+  /** The discovery lead Smart intake was opened from (?lead=): checked here, never trusted as sent (D2). */
+  leadId?: string | null;
+  /** D3: this preview is a lead's automatic preparation (prepare.ts), marked so in its meta. */
+  prepared?: { preparationId: string } | null;
 }) {
   if (opts.sources.length === 0) throw new ImportInputError("Add at least one source");
   if (opts.sources.length > MAX_SOURCES) throw new ImportInputError(`At most ${MAX_SOURCES} sources in one import`);
   const { record, organizationId, subject, basis } = await resolveTarget(opts);
+  const lead = await leadForPreview(opts.leadId, opts.mode);
 
   // Read every source together, but through one gate: at most AI_CONCURRENCY
   // AI requests of this import at a time, and a request refused for load is
@@ -243,7 +251,20 @@ export async function previewImport(opts: {
     throw new ImportInputError(`No source could be read, so there is nothing to import: ${unavailable.map((u) => `${u.url} (${u.reason})`).join("; ")}. `
       + "Download the notice and upload it, or copy its text and paste it.");
   }
-  return assemblePreview({ ...opts, record, organizationId, basis, read, unavailable, aiFetch: paced.fetch, aiStats: paced.stats });
+  return assemblePreview({ ...opts, record, organizationId, basis, read, unavailable, aiFetch: paced.fetch, aiStats: paced.stats, lead, prepared: opts.prepared ?? null });
+}
+
+/**
+ * The lead an import is made from (D2): recorded on the import only when the server finds a real lead whose kind fits
+ * the import. With linkage on, a lead that does not fit refuses the preview, said why. With linkage off, nothing is
+ * refused and an unfit lead is simply not recorded: the CMS behaves as before.
+ */
+export async function leadForPreview(leadId: string | null | undefined, mode: "NEW" | "EXISTING"): Promise<LeadProvenance | null> {
+  if (!leadId) return null;
+  const checked = await checkLeadForImport(leadId, mode).catch(() => ({ ok: false as const, why: "the lead could not be read" }));
+  if (checked.ok) return checked.lead;
+  if ((await linkage()).state !== "OFF") throw new ImportInputError(`This import cannot record the lead it was opened from: ${checked.why}. Open Smart intake again without the lead, or fix the lead first.`, 409);
+  return null;
 }
 
 /** The job an import goes into: an existing job open for editing, or a new one with an organisation, title and year. */
@@ -305,6 +326,10 @@ export async function assemblePreview(opts: {
   /** Sources by address that could not be fetched or read: said, never read. */
   unavailable?: UnavailableSource[];
   aiFetch?: typeof fetch; aiStats?: { sent: number; retried: number; failed: number };
+  /** The checked discovery lead this import comes from (D2), recorded in its meta. */
+  lead?: LeadProvenance | null;
+  /** D3: an automatic preparation's preview. */
+  prepared?: { preparationId: string } | null;
 }) {
   const { record, organizationId, read } = opts;
   const paced = { fetch: opts.aiFetch, stats: opts.aiStats ?? { sent: 0, retried: 0, failed: 0 } };
@@ -684,6 +709,10 @@ export async function assemblePreview(opts: {
       // Vacancy figures held rather than offered (I5). Counted here, on the server, so a preview holding only them
       // can still be saved as a draft (G1): its figures then wait in the job's vacancy editor, added only from there.
       heldTables: sources.reduce((n, s) => n + heldTablesOf(tableNotes.get(s.retrieval.id) ?? null, s.summary as unknown as Parameters<typeof heldTablesOf>[1]).length, 0),
+      // D2: the lead it was made from, checked on the server (checkLeadForImport). Read again at apply.
+      ...(opts.lead ? { leadId: opts.lead.id, lead: { key: opts.lead.key, title: opts.lead.title, kind: opts.lead.kind, linkKind: opts.lead.linkKind } } : {}),
+      // D3: made automatically for the admin to review; research until the admin checks the official notice.
+      ...(opts.prepared ? { prepared: { by: "discovery-preparation", preparationId: opts.prepared.preparationId, at: new Date().toISOString() } } : {}),
     },
   };
   await storePreview({
@@ -699,6 +728,8 @@ export async function applyImportFlow(opts: {
   selected: string[];
   confirmReplaceVerified: boolean;
   override: { reason: string } | null;
+  /** D2: the admin chose to save without recording the lead this import came from, and said why. */
+  withoutLeadLink?: { reason: string } | null;
 }) {
   const imp = await getImport(opts.importId);
   if (!imp) throw new ImportInputError("Import not found", 404);
@@ -722,7 +753,10 @@ export async function applyImportFlow(opts: {
   if (imp.status !== "PREVIEWED") throw new ImportInputError("This import was discarded or has expired", 409);
   if (Date.now() - Date.parse(imp.createdAt) > 7 * 86_400_000) throw new ImportInputError("This preview is more than 7 days old. Make a new one.", 409);
 
-  const meta = (imp.proposal as unknown as { meta: { newJob: NewJobInput | null; sources: Array<{ label: string }>; basis?: JobBasis } }).meta;
+  const meta = (imp.proposal as unknown as { meta: { newJob: NewJobInput | null; sources: Array<{ label: string }>; basis?: JobBasis; leadId?: string; lead?: { linkKind?: string } } }).meta;
+  const leadLink = await leadLinkForApply({ importId: opts.importId, mode: imp.mode, meta, adminId: opts.adminId, withoutLeadLink: opts.withoutLeadLink ?? null });
+  // D3: a prepared import saved by the admin: its preparation is marked used in the save's own transaction.
+  const extra = (meta as { prepared?: unknown }).prepared && (await prepareState()).state === "READY" ? [preparationUsedStatement(opts.importId, opts.adminId)] : [];
   let record: RecruitmentRecord;
   let slug: string | undefined;
   let annWrite: { before: unknown[]; after: unknown[]; done: string[] } | null = null;
@@ -802,7 +836,7 @@ export async function applyImportFlow(opts: {
       importId: opts.importId, adminId: opts.adminId, recruitmentId: record.id, fieldSelected: fieldsToo ? fieldSelected : null,
       override: opts.override, payload: fieldsToo ? payload : null,
       announcements: { ...annWrite, itemIds: annItems.map((i) => i.id), reason: `LN Update (import ${opts.importId}): ${done.join("; ")}`.slice(0, 500) },
-      editing,
+      editing, leadLink, extra,
     }).catch((err) => committedAnyway(opts.importId, err));
     return { ...result, ...openedFlag(editing, result), announcements: { saved: true, done } };
   }
@@ -810,10 +844,34 @@ export async function applyImportFlow(opts: {
     // Every ticked announcement is already on the job (saved before): nothing to write, and a live job stays as it is.
     return { recruitmentId: record.id, replayed: true, announcements: { saved: true, done: [] } };
   }
-  const result = await applyImport({ importId: opts.importId, adminId: opts.adminId, selected: fieldSelected, override: opts.override, payload, editing })
+  const result = await applyImport({ importId: opts.importId, adminId: opts.adminId, selected: fieldSelected, override: opts.override, payload, editing, leadLink, extra })
     .catch((err) => committedAnyway(opts.importId, err));
   const out = { ...result, ...openedFlag(editing, result) };
   return annItems.length ? { ...out, announcements: { saved: true, done: imp.mode === "NEW" ? annItems.map((i) => i.label) : [] } } : out;
+}
+
+/**
+ * D2: what the save records about the lead the import came from. Linkage off, or no lead: nothing, as before. Linkage
+ * on: the lead is read again; if it fits, its outcome is written in the save's own transaction. If the links table is
+ * not as expected, or the lead no longer fits (deleted, dismissed, another kind), the save is refused, said why, unless
+ * the admin explicitly chose to save without recording the lead; that choice is itself recorded on the job.
+ */
+async function leadLinkForApply(o: { importId: string; mode: "NEW" | "EXISTING"; meta: { leadId?: string; lead?: { linkKind?: string } }; adminId: string; withoutLeadLink: { reason: string } | null }): Promise<LeadLinkSpec | undefined> {
+  if (!o.meta.leadId) return undefined;
+  const state = await linkage();
+  if (state.state === "OFF") return undefined;
+  const skipped = (why: string): LeadLinkSpec => {
+    if (!o.withoutLeadLink || o.withoutLeadLink.reason.trim().length < 10) {
+      throw new ImportApplyError(state.state === "UNAVAILABLE" ? "LEAD_LINK_UNAVAILABLE" : "LEAD_INVALID",
+        `This import came from a lead in New jobs found, and ${why}, so nothing was saved. Save it without recording the lead (say why), or stop and look at the lead first.`);
+    }
+    return { skip: { leadId: o.meta.leadId!, why, reason: o.withoutLeadLink.reason.trim().slice(0, 500) } };
+  };
+  if (state.state === "UNAVAILABLE") return skipped("the lead links table is not as expected");
+  const checked = await checkLeadForImport(o.meta.leadId, o.mode);
+  if (!checked.ok) return skipped(checked.why);
+  if (o.meta.lead?.linkKind && o.meta.lead.linkKind !== checked.lead.linkKind) return skipped("the lead's kind changed since the preview");
+  return { link: { leadId: checked.lead.id, kind: checked.lead.linkKind } };
 }
 
 /** Said on the saved screen: this save opened the live job for editing (visitors keep the live version). */
@@ -834,7 +892,22 @@ async function committedAnyway(importId: string, err: unknown): Promise<{ recrui
 
 const indiaToday = () => new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
 
-export { discardImport, getImport };
+export { getImport };
+
+/**
+ * Discards a preview. A prepared one (D3) has its preparation marked discarded in the same transaction, so the lead
+ * never waits on a preview that is gone. With preparation off, the discard is exactly as before.
+ */
+export async function discardImport(importId: string): Promise<boolean> {
+  const imp = await getImport(importId).catch(() => null);
+  const prepared = !!(imp?.proposal as { meta?: { prepared?: unknown } } | undefined)?.meta?.prepared;
+  if (!prepared || (await prepareState()).state !== "READY") return discardStoredImport(importId);
+  const [rows] = await sql.transaction([
+    sql`UPDATE recruitment_imports SET status = 'DISCARDED' WHERE import_id = ${importId} AND status = 'PREVIEWED' RETURNING import_id`,
+    preparationDiscardedStatement(importId),
+  ]);
+  return (rows as unknown as unknown[]).length > 0;
+}
 
 // ─── Held vacancy figures (I5) ────────────────────────────
 

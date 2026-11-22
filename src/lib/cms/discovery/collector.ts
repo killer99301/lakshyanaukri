@@ -4,7 +4,8 @@
 //
 // Server only. For each enabled source (source-config.ts): fetch its one
 // listing page or feed through the importer's safe fetch, if its robots.txt
-// allows; read it with the existing adapter's parser, keeping update notices
+// allows (for every address requested, each redirect's destination checked
+// before it is requested; fetchListing); read it with the existing adapter's parser, keeping update notices
 // and leads whose organisation is not recognised; group the items by strong
 // identity only (notice number, address); compare each group with the CMS's
 // own jobs; save it as a lead with every place it was seen.
@@ -16,9 +17,11 @@
 
 import { createHash } from "node:crypto";
 import { sql } from "@/lib/db";
-import { fetchSource, type FetchedSource } from "@/lib/cms/importer/fetch-source";
+import { fetchSource, type FetchedSource, type FetchOptions } from "@/lib/cms/importer/fetch-source";
 import { hostOf } from "@/lib/cms/importer/trusted-domains";
-import { officialHost, robotsAllows } from "@/lib/cms/importer/discover";
+import { officialHost, recogniseOrganisation, robotsAllows } from "@/lib/cms/importer/discover";
+import { labelledLastDate } from "@/lib/cms/discovery/dates";
+import { linkage, proposeSystemLink } from "@/lib/cms/discovery/links";
 import { getEnabledSources } from "@/intelligence/multi-source/source-config";
 import { parseHtmlLinks } from "@/intelligence/multi-source/adapters/html-link-adapter";
 import { parseRssFeed } from "@/intelligence/multi-source/adapters/rss-adapter";
@@ -36,25 +39,84 @@ export interface CollectorReport { sources: SourceOutcome[]; leads: CollectedLea
 
 export interface CollectorOptions {
   sources?: MultiSourceConfig[];
-  fetchSourceFn?: (url: string) => Promise<FetchedSource>;
+  /** The fetch (the importer's safe fetch by default). It is handed `beforeRedirect`, and must ask it before it
+   * requests a redirect's destination; a page that ends anywhere not checked first is refused. */
+  fetchSourceFn?: FetchOne;
   /** Pause between two sources (their rateLimitDelayMs); tests pass a no-op. */
   sleep?: (ms: number) => Promise<void>;
   now?: Date;
 }
 
-/** One source's listing page or feed, read; or why it was not. */
-async function readSource(config: MultiSourceConfig, fetchOne: (url: string) => Promise<FetchedSource>, now: string): Promise<{ outcome: SourceOutcome; items: RawDiscovery[] }> {
-  const fail = (status: SourceOutcome["status"], error: string) => ({ outcome: { id: config.id, url: config.url, status, items: 0, error }, items: [] as RawDiscovery[] });
+export type FetchOne = (url: string, opts?: Pick<FetchOptions, "beforeRedirect">) => Promise<FetchedSource>;
+type Refusal = { status: "REFUSED" | "UNAVAILABLE"; error: string };
+/** No robots.txt there (the site answers 404 or 410): nothing is asked of crawlers. */
+const NO_ROBOTS = /(?:^|HTTP )(?:404|410)\b/;
+
+/**
+ * A source's listing page, fetched only where it may be (owner decision, 22 Nov 2026). Every address that is
+ * actually requested, the configured one and each redirect's destination, is checked BEFORE the request: the
+ * same site only (no other host, no https-to-http), not seen before in this chain (a loop), and that site's
+ * robots.txt allows its exact path. A robots.txt that cannot be read (other than "none there") means no fetch.
+ * Anything that cannot be checked is refused; the safe fetch keeps its own checks (public addresses at every
+ * hop, certificates never bypassed, size, time and hop limits).
+ */
+export async function fetchListing(config: Pick<MultiSourceConfig, "url">, fetchOne: FetchOne): Promise<{ ok: true; got: Extract<FetchedSource, { ok: true }> } | ({ ok: false } & Refusal)> {
+  const no = (status: Refusal["status"], error: string) => ({ ok: false as const, status, error });
   let page: URL;
-  try { page = new URL(config.url); } catch { return fail("REFUSED", "not a web address"); }
-  if (page.protocol !== "https:" && page.protocol !== "http:") return fail("REFUSED", "only web pages are read");
-  const robots = await fetchOne(`${page.origin}/robots.txt`);
-  if (robots.ok && /text\/plain/i.test(robots.contentType) && !robotsAllows(robots.bytes.toString("utf8"), page.pathname + page.search)) {
-    return fail("REFUSED", `${page.host} asks crawlers not to read this page (robots.txt)`);
-  }
-  const got = await fetchOne(page.toString());
+  try { page = new URL(config.url); } catch { return no("REFUSED", "not a web address"); }
+  if (page.protocol !== "https:" && page.protocol !== "http:") return no("REFUSED", "only web pages are read");
+  const host = page.hostname.toLowerCase();
+  const robots = new Map<string, string | null | Refusal>();
+  const robotsFor = async (origin: string): Promise<string | null | Refusal> => {
+    if (!robots.has(origin)) {
+      const r = await fetchOne(`${origin}/robots.txt`);
+      robots.set(origin, r.ok ? (/text\/plain/i.test(r.contentType) ? r.bytes.toString("utf8") : null)
+        : NO_ROBOTS.test(r.error) ? null
+        : { status: r.refused ? "REFUSED" : "UNAVAILABLE", error: `${host}: its robots.txt could not be read (${r.error}), so the page was not read` });
+    }
+    return robots.get(origin)!;
+  };
+  const permit = async (u: URL, redirected: boolean): Promise<Refusal | null> => {
+    const where = redirected ? `it redirected to ${u.host}${u.pathname}, which` : "this page";
+    if (u.protocol !== "https:" && u.protocol !== "http:") return { status: "REFUSED", error: `${host}: ${where} is not a web page` };
+    if (u.hostname.toLowerCase() !== host) return { status: "REFUSED", error: `${host}: it redirected to another site (${u.hostname}), which is not followed` };
+    if (page.protocol === "https:" && u.protocol !== "https:") return { status: "REFUSED", error: `${host}: it redirected from https to http, which is not followed` };
+    const rb = await robotsFor(u.origin);
+    if (rb && typeof rb === "object") return rb;
+    if (typeof rb === "string" && !robotsAllows(rb, u.pathname + u.search)) {
+      return { status: "REFUSED", error: redirected ? `${host}: ${where} its robots.txt asks crawlers not to read` : `${page.host} asks crawlers not to read this page (robots.txt)` };
+    }
+    return null;
+  };
+
+  const first = await permit(page, false);
+  if (first) return { ok: false, ...first };
+  const checked = new Set([page.toString()]);
+  let refusal: Refusal | null = null;
+  const beforeRedirect = async (to: URL) => {
+    const key = to.toString();
+    if (checked.has(key)) refusal = { status: "REFUSED", error: `${host}: its redirects lead in a loop, so the page was not read` };
+    else refusal = await permit(to, true);
+    if (refusal) return refusal.error;
+    checked.add(key);
+    return null;
+  };
+  const got = await fetchOne(page.toString(), { beforeRedirect });
   // A private or non-public address (also after a redirect) is refused by the safe fetch itself.
-  if (!got.ok) return fail(got.refused ? "REFUSED" : "UNAVAILABLE", got.error);
+  if (!got.ok) return refusal ? { ok: false, ...(refusal as Refusal) } : no(got.refused ? "REFUSED" : "UNAVAILABLE", got.error);
+  // Fail closed: a page that ended anywhere this check did not approve first (a fetch that did not ask) is not used.
+  let final = "";
+  try { final = new URL(got.finalUrl).toString(); } catch { /* refused below */ }
+  if (!checked.has(final)) return no("REFUSED", `${host}: the page ended at an address that was not checked before it was requested, so it is not used`);
+  return { ok: true, got };
+}
+
+/** One source's listing page or feed, read; or why it was not. */
+async function readSource(config: MultiSourceConfig, fetchOne: FetchOne, now: string, jobs: CmsJob[]): Promise<{ outcome: SourceOutcome; items: RawDiscovery[] }> {
+  const fail = (status: SourceOutcome["status"], error: string) => ({ outcome: { id: config.id, url: config.url, status, items: 0, error }, items: [] as RawDiscovery[] });
+  const listing = await fetchListing(config, fetchOne);
+  if (!listing.ok) return fail(listing.status, listing.error);
+  const got = listing.got;
   if (!/html|xml/i.test(got.contentType)) return fail("UNAVAILABLE", `not a listing page (${got.contentType || "no content type"})`);
   const text = got.bytes.toString("utf8");
   const opts = { keepUnknownOrg: true, keepUpdates: true, now };
@@ -66,11 +128,22 @@ async function readSource(config: MultiSourceConfig, fetchOne: (url: string) => 
   } else {
     items = parseHtmlLinks(config, text, opts);
   }
-  items = items.slice(0, MAX_ITEMS_PER_SOURCE).map((d) => ({
-    ...d,
-    // A notice number is identity only when one was printed; never the title standing in for it.
-    normalizedNotifNumber: d.notificationNumber && d.organizationId ? noticeKey(d.notificationNumber) ?? "" : "",
-  }));
+  items = items.slice(0, MAX_ITEMS_PER_SOURCE).map((d) => {
+    // Who the title names, the Grab's way (D1): the CMS's own organisations first, then a common body or the
+    // body's own opening words by name only (never an ID), then the registry. An ID the adapter read is kept
+    // only when nothing better is known; two CMS bodies that fit equally leave it unrecognised.
+    const org = recogniseOrganisation(d.title, jobs);
+    const organizationId = org.how === "CMS" || org.how === "REGISTRY" ? org.organizationId! : org.how === "NONE" ? d.organizationId : "";
+    const organizationName = org.organizationName ?? (organizationId ? d.organizationName : "") ?? "";
+    return {
+      ...d, organizationId, organizationName, namedBody: org.namedBody,
+      // A date is kept only when the item's own title prints it after "Last Date"; the adapters' nearby date may
+      // be the next row's (real pages, 21 Nov 2026).
+      nearbyDate: labelledLastDate(d.title),
+      // A notice number is identity only when one was printed; never the title standing in for it.
+      normalizedNotifNumber: d.notificationNumber && organizationId ? noticeKey(d.notificationNumber) ?? "" : "",
+    };
+  });
   return { outcome: { id: config.id, url: config.url, status: items.length ? "OK" : "EMPTY", items: items.length }, items };
 }
 
@@ -94,14 +167,15 @@ export async function cmsJobs(): Promise<CmsJob[]> {
 }
 
 /** Save one group as a lead (or as the lead it already is), with every place it was seen. */
-async function saveLead(c: DiscoveryCluster, kind: "NEW" | "UPDATE", jobs: CmsJob[], now: string): Promise<CollectedLead> {
+async function saveLead(c: DiscoveryCluster, kind: "NEW" | "UPDATE", jobs: CmsJob[], now: string, linksReady = false): Promise<CollectedLead> {
   const hits = [c.primaryHit, ...c.additionalHits];
   const p = c.primaryHit;
   const key = leadKey(c, kind);
   const org = hits.find((h) => h.organizationId)?.organizationId || null;
   const orgName = hits.find((h) => h.organizationName)?.organizationName || null;
   const notice = hits.find((h) => h.notificationNumber)?.notificationNumber ?? null;
-  const match = matchLead({ organizationId: org, organizationName: orgName, title: p.title, notificationNumber: notice }, jobs);
+  const namedBody = (hits as Array<RawDiscovery & { namedBody?: string | null }>).find((h) => h.namedBody)?.namedBody ?? null;
+  const match = matchLead({ organizationId: org, organizationName: org ? orgName : null, title: p.title, notificationNumber: notice, namedBody }, jobs);
   const fps = hits.map(fingerprint);
   const found = await sql`
     SELECT l.id, l.status FROM discovery_leads l
@@ -151,6 +225,15 @@ async function saveLead(c: DiscoveryCluster, kind: "NEW" | "UPDATE", jobs: CmsJo
       RETURNING (xmax = 0) AS inserted`;
     if (r[0]?.inserted) sourcesAdded++;
   }
+  // D2: a proposal only with both kinds of evidence: the lead's organisation ID IS the job's, and so is the notice
+  // number (the matcher's DUPLICATE). Never confirmed here; a rejected pair is never proposed again (links.ts).
+  if (linksReady && match.kind === "DUPLICATE" && match.recruitmentId) {
+    const job = jobs.find((j) => j.id === match.recruitmentId);
+    const sameOrganisationId = !!org && !!job && job.organizationId === org;
+    const sameNotice = !!job && !!noticeKey(notice) && noticeKey(job.notificationNumber) === noticeKey(notice);
+    await proposeSystemLink({ leadId: id, leadKind: kind, recruitmentId: match.recruitmentId, evidence: { sameOrganisationId, sameNotice },
+      reason: `portal check: same organisation (${org}) and notice number (${notice})` });
+  }
   return { id, key, kind, title: p.title, match: match.kind, status, created, sourcesAdded };
 }
 
@@ -179,17 +262,19 @@ async function relate(groups: Array<{ cluster: DiscoveryCluster; lead: Collected
 }
 
 export async function collectLeads(opts: CollectorOptions = {}): Promise<CollectorReport> {
-  const fetchOne = opts.fetchSourceFn ?? ((u: string) => fetchSource(u));
+  const fetchOne: FetchOne = opts.fetchSourceFn ?? ((u, o) => fetchSource(u, o));
   const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   const now = (opts.now ?? new Date()).toISOString();
   const sources = (opts.sources ?? getEnabledSources()).filter((s) => s.enabled).slice(0, MAX_SOURCES);
 
+  // The CMS's jobs first: their organisations are how titles are recognised (D1).
+  const jobs = await cmsJobs();
   const outcomes: SourceOutcome[] = [];
   const items: RawDiscovery[] = [];
   for (const [i, config] of sources.entries()) {
     if (i > 0 && config.rateLimitDelayMs) await sleep(config.rateLimitDelayMs);
     try {
-      const r = await readSource(config, fetchOne, now);
+      const r = await readSource(config, fetchOne, now, jobs);
       outcomes.push(r.outcome);
       items.push(...r.items);
     } catch (err) {
@@ -197,11 +282,11 @@ export async function collectLeads(opts: CollectorOptions = {}): Promise<Collect
     }
   }
 
-  const jobs = await cmsJobs();
   const groups: Array<{ cluster: DiscoveryCluster; lead: CollectedLead }> = [];
+  const linksReady = (await linkage()).state === "READY";
   for (const kind of ["NEW", "UPDATE"] as const) {
     for (const cluster of clusterDiscoveries(items.filter((d) => (d.kind ?? "NEW") === kind), { strongOnly: true })) {
-      groups.push({ cluster, lead: await saveLead(cluster, kind, jobs, now) });
+      groups.push({ cluster, lead: await saveLead(cluster, kind, jobs, now, linksReady) });
     }
   }
   await relate(groups);

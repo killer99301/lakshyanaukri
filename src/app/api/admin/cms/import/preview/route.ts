@@ -73,6 +73,8 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       adminId: guard.adminId, mode, recruitmentId: String(form.get("recruitmentId") ?? "") || undefined,
       newJob: newJob ? { ...newJob, recruitmentYear: Number(newJob.recruitmentYear) } : undefined,
       sources, apiKey: process.env.GEMINI_API_KEY,
+      // D2: the lead Smart intake was opened from; the server checks it (never trusted as sent).
+      leadId: String(form.get("leadId") ?? "") || null,
       // Within this route's 60 s: page batches not started by then are reported as not read.
       deadline: startedAt + READ_BUDGET_MS,
     });

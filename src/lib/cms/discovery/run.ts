@@ -9,8 +9,10 @@
 //             the machine, and the run is labelled a test run, never a portal scan
 //   live      DISCOVERY_LIVE_SCAN=on: the real portals through the importer's safe fetch.
 //             Not enabled anywhere until the owner approves a controlled live run.
-// One run at a time (a lock in Redis when configured, else in this process). The
-// collector keeps every review decision; this module only counts what it did.
+// One run at a time: a lock in Redis when configured; in this process only off Vercel (a local run). On Vercel
+// without Redis, or when Redis cannot be asked, no run starts (fail closed, D1): instances there share no memory.
+// A live run reads only the approved portals (LIVE_PORTALS, owner decision D0, 21 Nov 2026). The collector keeps
+// every review decision; this module only counts what it did.
 
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -21,6 +23,10 @@ import type { FetchedSource } from "@/lib/cms/importer/fetch-source";
 import { collectLeads, type CollectorReport, type SourceOutcome } from "@/lib/cms/discovery/collector";
 
 export type RunMode = "off" | "fixtures" | "live";
+
+/** The portals a live run reads (D0, 21 Nov 2026). IBPS stays manual while its certificate fails to verify. */
+export const LIVE_PORTALS = ["freejobalert-rss", "sarkariresult-latest", "govtjobguru-latest"] as const;
+export const liveSources = (): MultiSourceConfig[] => getEnabledSources().filter((s) => (LIVE_PORTALS as readonly string[]).includes(s.id));
 
 export function runMode(env: NodeJS.ProcessEnv = process.env): RunMode {
   if (env.DISCOVERY_FIXTURES_DIR) return env.VERCEL ? "off" : "fixtures";
@@ -37,7 +43,7 @@ function fixtures(dir: string): { sources: MultiSourceConfig[]; fetchSourceFn: (
     sources: [...getEnabledSources(), ...(manifest.extraSources ?? [])],
     fetchSourceFn: async (url) => {
       const page = manifest.pages[url];
-      if (!page) return { ok: false, error: "No saved test page for this address" };
+      if (!page) return { ok: false, error: "No saved test page for this address (as if the site answered HTTP 404)" };
       return { ok: true, finalUrl: url, contentType: page.type, bytes: readFileSync(join(dir, page.file)) };
     },
   };
@@ -52,12 +58,18 @@ const LOCK_KEY = "cms:discovery:run";
 const LOCK_SECONDS = 300;
 let memoryLock = 0;
 let redis: Redis | null = null;
-async function takeLock(): Promise<boolean> {
-  const url = process.env.UPSTASH_REDIS_REST_URL, token = process.env.UPSTASH_REDIS_REST_TOKEN;
+async function takeLock(env: NodeJS.ProcessEnv): Promise<boolean> {
+  const url = env.UPSTASH_REDIS_REST_URL, token = env.UPSTASH_REDIS_REST_TOKEN;
   if (url && token) {
     redis ??= new Redis({ url, token });
-    return (await redis.set(LOCK_KEY, "1", { nx: true, ex: LOCK_SECONDS })) === "OK";
+    try {
+      return (await redis.set(LOCK_KEY, "1", { nx: true, ex: LOCK_SECONDS })) === "OK";
+    } catch {
+      throw new RunError("The run lock could not be checked, so no portal check was started. Nothing was fetched.", 503);
+    }
   }
+  // Each Vercel instance has its own memory, so a lock there would not stop a second run.
+  if (env.VERCEL) throw new RunError("No shared run lock is configured on this site, so no portal check was started. Nothing was fetched.", 503);
   if (memoryLock > Date.now()) return false;
   memoryLock = Date.now() + LOCK_SECONDS * 1000;
   return true;
@@ -97,12 +109,12 @@ export function summarise(mode: Exclude<RunMode, "off">, startedAt: string, repo
 export async function checkPortalsNow(env: NodeJS.ProcessEnv = process.env): Promise<RunSummary> {
   const mode = runMode(env);
   if (mode === "off") throw new RunError("Live portal scans are not enabled on this site yet. Nothing was fetched.", 409);
-  if (!(await takeLock())) throw new RunError("A portal check is already running. Wait for it to finish.", 409);
+  if (!(await takeLock(env))) throw new RunError("A portal check is already running. Wait for it to finish.", 409);
   const startedAt = new Date().toISOString();
   try {
     const report = mode === "fixtures"
       ? await collectLeads({ ...fixtures(env.DISCOVERY_FIXTURES_DIR!), sleep: async () => {} })
-      : await collectLeads({});
+      : await collectLeads({ sources: liveSources() });
     return summarise(mode, startedAt, report);
   } finally {
     await releaseLock();
@@ -112,7 +124,7 @@ export async function checkPortalsNow(env: NodeJS.ProcessEnv = process.env): Pro
 /** What the inbox shows before a run: the mode and the sources a run would read. */
 export function runInfo(env: NodeJS.ProcessEnv = process.env): { mode: RunMode; sources: Array<{ id: string; name: string; url: string }> } {
   const mode = runMode(env);
-  let sources: MultiSourceConfig[] = getEnabledSources();
+  let sources: MultiSourceConfig[] = mode === "live" ? liveSources() : getEnabledSources();
   if (mode === "fixtures") { try { sources = fixtures(env.DISCOVERY_FIXTURES_DIR!).sources; } catch { /* said on the run */ } }
   return { mode, sources: sources.map((s) => ({ id: s.id, name: s.name, url: s.url })) };
 }

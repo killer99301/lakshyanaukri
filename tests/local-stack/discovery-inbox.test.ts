@@ -127,11 +127,12 @@ expectChecks(S.H, [
   check("A1 one lead seen on two portals shows both sources",
     (cglHtml.match(/data-lead-source=/g) ?? []).length === 2 && cglHtml.includes("freejobalert.com/ssc-cgl-2026") && cglHtml.includes("sarkariresult.com/ssc/ssc-cgl-2026") && /Seen on 2 sources/.test(cglHtml));
   check("A2 a lead whose organisation is not recognised is shown, and said",
-    !!hssc && /Organisation not recognised/.test(render(hssc)) && /check who is recruiting/.test(render(hssc)));
+    // D1 (21 Nov 2026): HSSC is now named by its name only, with no ID, and still said not to be a CMS organisation.
+    !!hssc && hssc.organizationId === null && /Named in the title: <b>Haryana Staff Selection Commission<\/b> \(not an organisation in the CMS\)/.test(render(hssc)) && /check who is recruiting/.test(render(hssc)));
   const labels = { duplicate: classify(cgl).label, strong: classify(rrb).label, possible: classify(bihar).label, fresh: classify(upsc).label, update: classify(result).label, unknown: classify(hssc).label };
   check("A3 new, duplicate, strong match, possible match and update leads are each labelled",
     labels.duplicate === "Duplicate of a CMS job" && labels.strong === "Strong match to a CMS job" && labels.possible === "Possible match — choose the job"
-    && labels.fresh === "New job" && labels.update === "Update of a CMS job" && labels.unknown === "New job · organisation not recognised", labels);
+    && labels.fresh === "New job" && labels.update === "Update of a CMS job" && labels.unknown === "New job · organisation not in the CMS", labels);
   const biharHtml = render(bihar);
   check("A4 a confirmed duplicate links its CMS job; a possible match lists its candidate jobs separately and merges nothing",
     /data-lead-linked/.test(cglHtml) && cglHtml.includes(`/admin/cms/${sscCgl}`) && /Already in the CMS/.test(cglHtml)

@@ -7,6 +7,10 @@
 // changes them. Nothing here touches a recruitment.
 
 import { sql } from "@/lib/db";
+import { confirmByAdminStatements, linkError, linkage, linksForLeads, type LeadLink } from "@/lib/cms/discovery/links";
+import { prepareState } from "@/lib/cms/discovery/prepare-state";
+import { preparationsForLeads, type PreparationView } from "@/lib/cms/discovery/preparations-read";
+import { eligibility, type Eligibility } from "@/lib/cms/discovery/prepare-rules";
 
 export const LEAD_STATUSES = ["NEW", "PROCESSING", "READY_FOR_REVIEW", "NEEDS_SOURCE", "NEEDS_CORRECTION", "DUPLICATE", "DISMISSED"] as const;
 export type LeadStatus = (typeof LEAD_STATUSES)[number];
@@ -20,6 +24,14 @@ export interface Lead {
   relatedLeads: Array<{ leadId: string; reason: string }>;
   firstSeenAt: string; lastSeenAt: string; seenRuns: number;
   sources: LeadSource[];
+  /** D2: what became of the lead (only when linkage is on and its table is as expected). */
+  links?: LeadLink[];
+  /** D2: whether lead links run here: off, ready, or on but unavailable (the table is not as expected). */
+  linkage?: "OFF" | "READY" | "UNAVAILABLE";
+  /** D3: whether automatic preparation runs here; the lead's latest preparation; whether it may be prepared now, and why not. */
+  prepare?: "OFF" | "READY" | "UNAVAILABLE";
+  preparation?: PreparationView | null;
+  preparable?: Eligibility;
 }
 
 const iso = (v: unknown) => (v instanceof Date ? v.toISOString() : String(v));
@@ -36,7 +48,13 @@ export async function listLeads(filter: { status?: LeadStatus; kind?: "NEW" | "U
     ORDER BY CASE WHEN ${byFirst} THEN first_seen_at ELSE last_seen_at END DESC, first_seen_at DESC, id`;
   if (!rows.length) return [];
   const srcs = await sql`SELECT * FROM discovery_lead_sources WHERE lead_id = ANY(${rows.map((r) => String(r.id))}) ORDER BY source_tier, first_seen_at`;
-  return rows.map((r) => ({
+  const lk = (await linkage()).state;
+  const links = lk === "READY" ? await linksForLeads(rows.map((r) => String(r.id))) : [];
+  const pk = (await prepareState()).state;
+  const preps = pk === "READY" ? await preparationsForLeads(rows.map((r) => String(r.id))) : [];
+  const out = rows.map((r) => ({
+    linkage: lk,
+    ...(lk === "READY" ? { links: links.filter((l) => l.leadId === String(r.id)) } : {}),
     id: String(r.id), key: String(r.lead_key), kind: r.kind as Lead["kind"], title: String(r.title),
     organizationId: (r.organization_id as string | null) ?? null, organizationName: (r.organization_name as string | null) ?? null,
     notificationNumber: (r.notification_number as string | null) ?? null,
@@ -50,7 +68,15 @@ export async function listLeads(filter: { status?: LeadStatus; kind?: "NEW" | "U
       itemUrl: String(s.item_url), pdfUrl: (s.pdf_url as string | null) ?? null, titleSeen: String(s.title_seen),
       nearbyDate: (s.nearby_date as string | null) ?? null, official: !!s.official,
       firstSeenAt: iso(s.first_seen_at), lastSeenAt: iso(s.last_seen_at), seenRuns: Number(s.seen_runs) })),
-  }));
+  })) as Lead[];
+  if (pk === "OFF") return out;
+  // D3: each lead's latest preparation and whether it may be prepared now (said, never guessed).
+  const today = new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
+  return out.map((l) => {
+    const mine = preps.filter((p) => p.leadId === l.id);
+    const web = l.sources.filter((s) => /^https?:\/\//i.test(s.pdfUrl ?? s.itemUrl)).length;
+    return { ...l, prepare: pk, preparation: mine[mine.length - 1] ?? null, ...(pk === "READY" ? { preparable: eligibility(l, { today, preparations: mine, manual: true, sourceCount: web }) } : {}) };
+  });
 }
 
 export async function getLead(id: string): Promise<Lead | null> {
@@ -114,10 +140,17 @@ export async function reviewLead(opts: { id: string; adminId: string; action: Le
   const history = lead.status !== status || (lead.statusReason && lead.statusReason !== statusReason)
     ? `${day}: was ${lead.status}${lead.statusReason ? ` — ${lead.statusReason}` : ""}` : null;
   const notes = [lead.notes, history, note ? `${day}: ${note}` : null].filter(Boolean).join("\n").slice(-20_000) || null;
-  await sql`
+  const update = sql`
     UPDATE discovery_leads SET status = ${status}, status_reason = ${statusReason}, notes = ${notes},
       status_changed_at = now(), status_changed_by = ${opts.adminId}
     WHERE id = ${opts.id}::uuid`;
+  // D2: a duplicate marked here is the lead's confirmed outcome too, in the same transaction (linkage on only).
+  if (opts.action === "DUPLICATE" && (await linkage()).state === "READY") {
+    await sql.transaction([update, ...confirmByAdminStatements({ leadId: opts.id, recruitmentId: opts.recruitmentId!, kind: lead.kind === "UPDATE" ? "UPDATE_OF" : "DUPLICATE_OF", adminId: opts.adminId, reason: reason || null })])
+      .catch((e) => { const le = linkError(e); throw new LeadReviewError(le.message, le.status); });
+  } else {
+    await update;
+  }
   return (await getLead(opts.id))!;
 }
 

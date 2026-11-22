@@ -5,10 +5,10 @@
 // Pure. Compared with the CMS's own recruitments (never the retired static
 // dataset). Reasons are kept so the admin sees why:
 //   DUPLICATE  the same notice number as a job of the same organisation
-//   STRONG     the same notice number with the organisation not recognised, or
-//              the same organisation and year with titles that name the same exam
+//   STRONG     the same organisation and year with titles that name the same exam
 //   POSSIBLE   titles that agree without the organisation or the exam confirming
-//              it, or the same notice number under another organisation: for review
+//              it, or the same notice number under another organisation, or with the
+//              lead's organisation unknown or named only (not verified): for review
 //   NONE       no job like it; UNRESOLVED when the organisation is not recognised
 // A title alone never makes a DUPLICATE or STRONG match.
 
@@ -213,11 +213,19 @@ export function matchLead(lead: LeadForMatch, jobs: CmsJob[]): LeadMatch {
     const sameOrg = !!lead.organizationId && job.organizationId === lead.organizationId;
     const jobKey = noticeKey(job.notificationNumber);
     if (key && jobKey === key) {
+      // A shared notice number counts as the same job only with the same established organisation (a CMS or registry
+      // ID). Without one, it is for review, never STRONG (D1 matching fix, 21 Nov 2026): notice numbers repeat across
+      // bodies ("05/2026"), and a body named by name only is unverified. The reason says which case it is.
+      const n = job.notificationNumber;
       candidates.push(sameOrg
-        ? { id: job.id, title: job.title, kind: "DUPLICATE", reason: `same notice number (${job.notificationNumber}) as this job` }
+        ? { id: job.id, title: job.title, kind: "DUPLICATE", reason: `same notice number (${n}) as this job` }
         : lead.organizationId
-          ? { id: job.id, title: job.title, kind: "POSSIBLE", reason: `same notice number (${job.notificationNumber}), but this job is another organisation's` }
-          : { id: job.id, title: job.title, kind: "STRONG", reason: `same notice number (${job.notificationNumber}); the lead's organisation was not recognised` });
+          ? { id: job.id, title: job.title, kind: "POSSIBLE", reason: `same notice number (${n}), but this job is another organisation's` }
+          : lead.namedBody && (job.organizationId || job.organizationName) && !titleNamesBody(lead.title, job.organizationId, job.organizationName)
+            ? { id: job.id, title: job.title, kind: "POSSIBLE", reason: `same notice number (${n}), but the lead names ${lead.namedBody} (not verified) and this job is another organisation's` }
+            : { id: job.id, title: job.title, kind: "POSSIBLE", reason: lead.namedBody
+              ? `same notice number (${n}); the lead names ${lead.namedBody}, which is not a verified CMS organisation: confirm it is this job`
+              : `same notice number (${n}); the lead's organisation was not recognised: confirm it is this job` });
       continue;
     }
     // The job's year counts when its title leaves it out.

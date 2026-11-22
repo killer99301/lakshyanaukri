@@ -5,7 +5,7 @@
 
 import type { Lead } from "@/lib/cms/discovery/repository";
 import { usableNotice } from "@/lib/cms/discovery/notice";
-import { isEligibilityExam } from "@/lib/cms/discovery/eligibility-exam";
+import { deadlineOf, nonRecruitment, NON_RECRUITMENT_LABEL, updateKind, UPDATE_KIND_LABEL, type DeadlineFact } from "@/lib/cms/discovery/lead-facts";
 
 export type Tone = "green" | "amber" | "red" | "muted" | "accent";
 
@@ -19,14 +19,17 @@ export function safeHref(url: string | null | undefined): string | null {
 }
 
 export function classify(lead: Lead): { label: string; tone: Tone } {
-  // A standalone eligibility exam (G1): kept as found, with its sources, and said to be no recruitment.
-  if (isEligibilityExam(lead.title)) return { label: lead.kind === "UPDATE" ? "Eligibility exam update — not a recruitment" : "Eligibility exam — not a recruitment", tone: "muted" };
+  // A standalone eligibility exam (G1), a university's own students' notice or an admission test (D1): kept as
+  // found, with its sources, and said to be no recruitment.
+  const not = nonRecruitment(lead.title);
+  if (not === "ELIGIBILITY_EXAM") return { label: lead.kind === "UPDATE" ? "Eligibility exam update — not a recruitment" : "Eligibility exam — not a recruitment", tone: "muted" };
+  if (not) return { label: NON_RECRUITMENT_LABEL[not], tone: "muted" };
   if (lead.kind === "UPDATE") return { label: lead.match.recruitmentId && lead.match.kind !== "POSSIBLE" ? "Update of a CMS job" : "Possible update", tone: "amber" };
   switch (lead.match.kind) {
     case "DUPLICATE": return { label: "Duplicate of a CMS job", tone: "muted" };
     case "STRONG": return { label: "Strong match to a CMS job", tone: "accent" };
     case "POSSIBLE": return { label: "Possible match — choose the job", tone: "amber" };
-    case "UNRESOLVED": return { label: "New job · organisation not recognised", tone: "amber" };
+    case "UNRESOLVED": return { label: lead.organizationName ? "New job · organisation not in the CMS" : "New job · organisation not recognised", tone: "amber" };
     default: return { label: "New job", tone: "green" };
   }
 }
@@ -34,8 +37,18 @@ export function classify(lead: Lead): { label: string; tone: Tone } {
 /** What needs the admin's eye on this lead. */
 export function attention(lead: Lead): string[] {
   const out: string[] = [];
-  if (isEligibilityExam(lead.title)) out.push("A standalone eligibility exam (such as UGC NET, CTET, a TET or SET, GATE): it qualifies candidates and recruits no one. Kept here as found; dismiss it if it is not wanted.");
-  if (!lead.organizationId) out.push("The organisation was not recognised: check who is recruiting.");
+  const not = nonRecruitment(lead.title);
+  if (not === "ELIGIBILITY_EXAM") out.push("A standalone eligibility exam (such as UGC NET, CTET, a TET or SET, GATE): it qualifies candidates and recruits no one. Kept here as found; dismiss it if it is not wanted.");
+  else if (not === "ACADEMIC") out.push("A university's own exam, timetable or result for its students: it recruits no one. Kept here as found; dismiss it if it is not wanted.");
+  else if (not === "ADMISSION") out.push("An admission or entrance test: it recruits no one. Kept here as found; dismiss it if it is not wanted.");
+  else if (not === "COURSE_EXAM") out.push("A course's own certificate exam (such as NIELIT CCC or O Level): it recruits no one. Kept here as found; dismiss it if it is not wanted.");
+  // A body named by name only has no ID here: the title says who it is, the CMS has no such organisation yet.
+  if (!lead.organizationId) out.push(lead.organizationName
+    ? `The title names ${lead.organizationName}, which is not an organisation in the CMS yet: check who is recruiting.`
+    : "The organisation was not recognised: check who is recruiting.");
+  const d = deadline(lead);
+  if (d.state === "LAST_DATE_PASSED") out.push(`Last date passed: ${d.why}.`);
+  else if (d.state === "UNKNOWN" && lead.kind === "NEW" && !not) out.push("No last date was printed with it on the portals: check the notice.");
   if (lead.match.kind === "POSSIBLE") out.push(lead.match.reason ? `Possible match: ${lead.match.reason}.` : "It may be a job already in the CMS.");
   if (lead.relatedLeads.length) out.push(`${lead.relatedLeads.length} other lead${lead.relatedLeads.length === 1 ? "" : "s"} may be the same recruitment (titles alike, not merged).`);
   if (!lead.notificationNumber) out.push("No notice number was printed with it.");
@@ -57,20 +70,23 @@ export function tieOf(lead: Lead): UpdateTie {
   return lead.match.kind === "POSSIBLE" && lead.match.candidates.length > 0 ? "POSSIBLE" : "NONE";
 }
 
-/** What kind of update a lead's title announces; "Update" when its words name none of these. */
+/** What kind of update a lead's title announces; "Update" when its words name none of these (lead-facts.ts, D1). */
 export function updateType(title: string): string {
-  const t = title.toLowerCase();
-  if (/corrigendum|addendum|revised|revision/.test(t)) return "Corrigendum";
-  if (/extend|extension|last date/.test(t)) return "Date extended";
-  if (/postpone|reschedul/.test(t)) return "Postponed or rescheduled";
-  if (/admit card|hall ticket|call letter/.test(t)) return "Admit card";
-  if (/city intimation|exam city/.test(t)) return "Exam city";
-  if (/answer key/.test(t)) return "Answer key";
-  if (/cut ?off|merit list/.test(t)) return "Cut-off or merit list";
-  if (/result/.test(t)) return "Result";
-  if (/exam date|schedule/.test(t)) return "Exam date";
-  return "Update";
+  return UPDATE_KIND_LABEL[updateKind(title)];
 }
+
+/** Whether the last date the portals print for this lead has passed; from its own titles only, never a neighbour row's. */
+export function deadline(lead: Pick<Lead, "kind" | "title" | "sources">, today?: string): DeadlineFact {
+  return deadlineOf(lead.kind, [lead.title, ...lead.sources.map((s) => s.titleSeen)], today);
+}
+
+// ── D2: what became of a lead ──
+export const LINK_KIND_LABEL = { NEW_JOB: "Became this new job", UPDATE_OF: "Update of this job", DUPLICATE_OF: "Duplicate of this job" } as const;
+export const LINK_ORIGIN_LABEL = { ADMIN_CHOICE: "your choice", IMPORT_APPLIED: "saved from Smart intake", SYSTEM_MATCH: "proposed by a portal check" } as const;
+/** The lead's confirmed outcome, if any. */
+export const confirmedLink = (lead: Pick<Lead, "links">) => (lead.links ?? []).find((l) => l.state === "CONFIRMED") ?? null;
+/** The lead's link to one job, in any state. */
+export const linkTo = (lead: Pick<Lead, "links">, recordId: string) => (lead.links ?? []).find((l) => l.recruitmentId === recordId) ?? null;
 
 /** The job editor's Check for updates panel (it runs only when the admin presses Check there). */
 /**

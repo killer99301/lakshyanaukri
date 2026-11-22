@@ -31,9 +31,22 @@ import { createGate, retryingFetch } from "@/lib/cms/importer/pacing";
 import { headless, nearlyEmpty, pageText, transcribePage, type TranscribedPage } from "@/lib/cms/importer/scan-tables";
 import type { DeclaredKind } from "@/lib/cms/importer/proposal";
 import {
-  ImportInputError, MAX_SOURCES, MAX_TEXT_CHARS, assemblePreview, finishSourceReading, resolveTarget,
+  ImportInputError, MAX_SOURCES, MAX_TEXT_CHARS, assemblePreview, finishSourceReading, leadForPreview, resolveTarget,
   type NewJobInput, type ReadInput, type SourceInput,
 } from "@/lib/cms/importer/service";
+import type { LeadProvenance } from "@/lib/cms/discovery/links";
+
+// ─── The lead a reading came from (D2) ─────────────────────
+// Kept in the job's own new_job data under a reserved key (no schema change): { ...newJob, _lead } for a new job,
+// { _lead } for an existing one. Every reader of new_job takes it apart first, so the new job's details and the
+// listings read exactly as before, and the finished preview records the lead the server checked at the start.
+type StoredNewJob = (Partial<NewJobInput> & { _lead?: LeadProvenance }) | null;
+/** The new job's details (a new job only) and the checked lead, from a job row. */
+export function jobTarget(job: J): { newJob: NewJobInput | undefined; lead: LeadProvenance | null } {
+  const stored = (job.new_job as StoredNewJob) ?? null;
+  const { _lead, ...rest } = stored ?? {};
+  return { newJob: job.mode === "NEW" && stored ? (rest as NewJobInput) : undefined, lead: _lead ?? null };
+}
 
 // ─── Limits ───────────────────────────────────────────────
 
@@ -137,6 +150,8 @@ function unavailableOf(source: JobSource, parts: Awaited<ReturnType<typeof parts
 
 export async function createReadingJob(opts: {
   adminId: string; mode: "NEW" | "EXISTING"; recruitmentId?: string; newJob?: NewJobInput; sources: JobSourceInput[];
+  /** D2: the lead Smart intake was opened from; checked here as a preview checks it, never trusted as sent. */
+  leadId?: string | null;
 }): Promise<{ jobId: string }> {
   if (opts.sources.length === 0) throw new JobError("Add at least one PDF");
   if (opts.sources.length > MAX_SOURCES) throw new JobError(`At most ${MAX_SOURCES} sources in one import`);
@@ -158,6 +173,14 @@ export async function createReadingJob(opts: {
     if (err instanceof ImportInputError) throw new JobError(err.message, err.status);
     throw err;
   }
+  let lead: LeadProvenance | null;
+  try {
+    lead = await leadForPreview(opts.leadId, opts.mode);
+  } catch (err) {
+    if (err instanceof ImportInputError) throw new JobError(err.message, err.status);
+    throw err;
+  }
+  const stored: StoredNewJob = opts.newJob || lead ? { ...(opts.mode === "NEW" ? opts.newJob : {}), ...(lead ? { _lead: lead } : {}) } : null;
   await purgeOldJobs();
   const jobId = randomUUID();
   const sources: JobSource[] = opts.sources.map((s, i) => ({
@@ -171,7 +194,7 @@ export async function createReadingJob(opts: {
     ...(s.prepared === true && s.pastedText !== undefined && s.declaredKind === "RESEARCH" ? { prepared: true } : {}),
   }));
   await sql`INSERT INTO recruitment_import_jobs (job_id, created_by, mode, recruitment_id, new_job, sources)
-            VALUES (${jobId}, ${opts.adminId}, ${opts.mode}, ${opts.recruitmentId ?? null}, ${opts.newJob ? JSON.stringify(opts.newJob) : null}::jsonb, ${JSON.stringify(sources)}::jsonb)`;
+            VALUES (${jobId}, ${opts.adminId}, ${opts.mode}, ${opts.recruitmentId ?? null}, ${stored ? JSON.stringify(stored) : null}::jsonb, ${JSON.stringify(sources)}::jsonb)`;
   // A pasted text is its source's one piece, there and then.
   for (const [i, s] of opts.sources.entries()) {
     if (s.pastedText === undefined) continue;
@@ -496,7 +519,7 @@ export async function stepJob(opts: { adminId: string; jobId: string; apiKey: st
     const parts = await partsOf(opts.jobId, true);
     const transcribed = await transcriptionsOf(opts.jobId);
     const texts = new Map(sources.map((s) => [s.no, readingText(parts, transcribed, s)]));
-    const { subject } = await resolveTarget({ mode: job.mode as "NEW" | "EXISTING", recruitmentId: (job.recruitment_id as string | null) ?? undefined, newJob: (job.new_job as NewJobInput | null) ?? undefined });
+    const { subject } = await resolveTarget({ mode: job.mode as "NEW" | "EXISTING", recruitmentId: (job.recruitment_id as string | null) ?? undefined, newJob: jobTarget(job).newJob });
     const paced = retryingFetch(opts.fetchFn ?? ((input, init) => globalThis.fetch(input, init)), { backoffMs: opts.retryBackoffMs });
     const gate = createGate(TASKS_PER_STEP);
     let capReached = false;
@@ -614,7 +637,7 @@ async function buildJobPreview(job: J, opts: { adminId: string; jobId: string; a
   const parts = await partsOf(opts.jobId, true);
   const taskRows = await sql`SELECT task_no, source_no, kind, first_page, last_page, status, result, reason FROM recruitment_import_job_tasks WHERE job_id = ${opts.jobId} ORDER BY task_no`;
   const mode = job.mode as "NEW" | "EXISTING";
-  const newJob = (job.new_job as NewJobInput | null) ?? undefined;
+  const { newJob, lead } = jobTarget(job);
   const { record, organizationId, basis } = await resolveTarget({ mode, recruitmentId: (job.recruitment_id as string | null) ?? undefined, newJob });
   const parsed = (v: unknown) => (typeof v === "string" ? JSON.parse(v) : v);
   const scans = await scanPagesOf(opts.jobId);
@@ -669,7 +692,7 @@ async function buildJobPreview(job: J, opts: { adminId: string; jobId: string; a
   }
   const paced = retryingFetch(opts.fetchFn ?? ((input, init) => globalThis.fetch(input, init)));
   const out = await assemblePreview({
-    adminId: opts.adminId, mode, newJob, apiKey: opts.apiKey, record, organizationId, basis, read,
+    adminId: opts.adminId, mode, newJob, apiKey: opts.apiKey, record, organizationId, basis, read, lead,
     aiFetch: paced.fetch, aiStats: { sent: Number(job.ai_sent) + paced.stats.sent, retried: Number(job.ai_retried), failed: Number(job.ai_failed) },
   });
   const unreadLines = (out.proposal.meta.sources as Array<{ vacancyTables?: { coverage?: { unreadLines?: unknown[] } } | null }>)
@@ -791,7 +814,7 @@ export async function jobProgress(opts: { adminId: string; jobId: string }) {
   return {
     jobId: opts.jobId, state: job.state as JobState, stateNote: (job.state_note as string | null) ?? null, importId: (job.import_id as string | null) ?? null,
     mode: job.mode, recruitmentId: job.recruitment_id ?? null,
-    title: (job.new_job as NewJobInput | null)?.title ?? null,
+    title: jobTarget(job).newJob?.title ?? null,
     sources: perSource,
     // A batch split after an incomplete answer is not counted: its halves are.
     tasks: { total: tasks.length - count("SPLIT"), done: count("DONE"), running: count("RUNNING"), pending: count("PENDING"), failed: count("FAILED"), split: count("SPLIT") },
@@ -806,11 +829,11 @@ export async function jobProgress(opts: { adminId: string; jobId: string }) {
 
 /** The admin's readings not yet finished or cancelled, newest first, to reopen. */
 export async function listOpenJobs(adminId: string) {
-  const rows = await sql`SELECT job_id, state, state_note, new_job, recruitment_id, sources, updated_at FROM recruitment_import_jobs
+  const rows = await sql`SELECT job_id, mode, state, state_note, new_job, recruitment_id, sources, updated_at FROM recruitment_import_jobs
                          WHERE created_by = ${adminId} AND state NOT IN ('DONE', 'CANCELLED', 'FAILED') ORDER BY updated_at DESC LIMIT 20`;
   return rows.map((r) => ({
     jobId: r.job_id as string, state: r.state as JobState, stateNote: (r.state_note as string | null) ?? null,
-    title: (r.new_job as NewJobInput | null)?.title ?? null, recruitmentId: (r.recruitment_id as string | null) ?? null,
+    title: jobTarget(r as J).newJob?.title ?? null, recruitmentId: (r.recruitment_id as string | null) ?? null,
     files: sourcesOf(r as J).map((s) => s.fileName), updatedAt: r.updated_at,
   }));
 }

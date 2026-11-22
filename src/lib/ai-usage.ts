@@ -12,8 +12,14 @@
 // in memory. Counting must never break an AI request: if the store cannot be
 // reached, the request is allowed and simply not counted.
 //
+// The one exception (D3, 22 Nov 2026): while an automatic preparation runs
+// (withStrictAiReservation), every reservation made inside it is handed to the
+// preparation's own strict reserver, which counts atomically and refuses
+// whenever the count cannot be trusted. Outside a preparation nothing changes.
+//
 // Server-only.
 
+import { AsyncLocalStorage } from "node:async_hooks";
 import { Redis } from "@upstash/redis";
 
 export type AiFeature = "assist" | "update-check" | "job-search" | "import";
@@ -84,12 +90,38 @@ function redisStore(): UsageStore | null {
 
 const defaultStore = (): UsageStore => redisStore() ?? memoryStore;
 
+/**
+ * The counter automation may rely on (D3), or why there is none. Redis when configured; in-process memory only off
+ * Vercel (a local run, one process). On Vercel without Redis each instance would count alone, so automatic
+ * preparation must not run: unlike a request the admin starts, it fails closed.
+ */
+export function trustedUsageStore(env: NodeJS.ProcessEnv = process.env): { store: UsageStore } | { store: null; why: string } {
+  const r = redisStore();
+  if (r) return { store: r };
+  if (env.VERCEL) return { store: null, why: "no shared AI usage counter is configured on this site" };
+  return { store: memoryStore };
+}
+
 export interface Reservation {
   allowed: boolean;
   /** Requests counted today, including this one when it was allowed. */
   usedToday: number;
   cap: number;
 }
+
+// ── Automatic preparation (D3): strict, fail-closed reservations ──
+type StrictReserver = (feature: AiFeature) => Promise<Reservation>;
+const strictContext = new AsyncLocalStorage<StrictReserver>();
+/**
+ * Runs `fn` with every AI reservation made inside it (first sends and resends alike: they all come through
+ * reserveAiRequest) decided by `reserver` instead of the default. Used only by automatic preparation, whose reserver
+ * counts the site's total atomically and fails closed. Interactive use never runs inside it.
+ */
+export function withStrictAiReservation<T>(reserver: StrictReserver, fn: () => Promise<T>): Promise<T> {
+  return strictContext.run(reserver, fn);
+}
+/** Whether the current request runs inside an automatic preparation (tests, and the send guard). */
+export const insideStrictReservation = () => strictContext.getStore() !== undefined;
 
 /**
  * Counts one request about to be sent. Refuses it when today's total has
@@ -99,6 +131,8 @@ export async function reserveAiRequest(
   feature: AiFeature,
   opts: { store?: UsageStore; cap?: number; now?: Date } = {},
 ): Promise<Reservation> {
+  const strict = strictContext.getStore();
+  if (strict) return strict(feature);
   const cap = opts.cap ?? resolveDailyCap();
   const day = usageDay(opts.now);
   try {

@@ -46,7 +46,8 @@ export function handoffJob(lead: HandoffInput, now = new Date()): NewJobDraft {
   return {
     title: cleanLeadTitle(lead.title),
     organizationId: orgId,
-    organizationName: (lead.organizationName ?? "").trim() || (orgId ? ORG_NAMES[orgId] ?? "" : ""),
+    // A body named by name only (D1: no ID) is unverified: it never pre-fills a new job's organisation.
+    organizationName: orgId ? (lead.organizationName ?? "").trim() || (ORG_NAMES[orgId] ?? "") : "",
     recruitmentYear: yearOf(lead.title, now),
     govType: orgId ? govOf(orgId) : "",
     notificationNumber: lead.notificationNumber ? bareNotice(lead.notificationNumber) : "",

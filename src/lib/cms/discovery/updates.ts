@@ -13,6 +13,7 @@ import { sql } from "@/lib/db";
 import { getRecruitmentById, listLiveRecruitments } from "@/lib/cms/repository";
 import { attentionFor, buildAttentionList, isLive, todayInIndia, type AttentionItem, type JobAttention } from "@/lib/cms/attention";
 import { listLeads, type Lead } from "@/lib/cms/discovery/repository";
+import { linkage } from "@/lib/cms/discovery/links";
 import { tieOf } from "@/app/admin/cms/discovery/lead-view";
 import { linkLaterReminders, type LinkLaterReminderRow } from "@/lib/cms/importer/link-later-reminders";
 
@@ -69,14 +70,23 @@ export async function updatesForJob(recordId: string): Promise<JobUpdates | null
   const ids = (await sql`
     SELECT id FROM discovery_leads
     WHERE kind = 'UPDATE' AND (match_recruitment_id = ${recordId}::uuid OR match_candidates @> ${JSON.stringify([{ id: recordId }])}::jsonb)`).map((r) => String(r.id));
-  const leads = ids.length ? (await listLeads({ kind: "UPDATE" })).filter((l) => ids.includes(l.id)) : [];
+  // D2: leads linked to this job (proposed or confirmed) are listed too; a link the admin rejected, or a lead
+  // confirmed as another job's, is not offered here again.
+  if ((await linkage()).state === "READY") {
+    for (const r of await sql`SELECT lead_id FROM discovery_lead_links WHERE recruitment_id = ${recordId}::uuid AND state IN ('PROPOSED', 'CONFIRMED')`) {
+      if (!ids.includes(String(r.lead_id))) ids.push(String(r.lead_id));
+    }
+  }
+  const leads = ids.length ? (await listLeads({ kind: "UPDATE" })).filter((l) => ids.includes(l.id)
+    && !(l.links ?? []).some((k) => (k.recruitmentId === recordId && (k.state === "REJECTED" || k.state === "SUPERSEDED")) || (k.state === "CONFIRMED" && k.recruitmentId !== recordId))) : [];
+  const confirmedHere = (l: Lead) => (l.links ?? []).some((k) => k.state === "CONFIRMED" && k.recruitmentId === recordId);
   const today = todayInIndia();
   const links = await pendingLinks(today, recordId);
   return {
     today,
     job: { id: record.id, title: record.identity.title.value ?? "", live: isLive(record) },
-    matched: leads.filter((l) => tieOf(l) === "MATCHED" && l.match.recruitmentId === recordId),
-    possible: leads.filter((l) => !(tieOf(l) === "MATCHED" && l.match.recruitmentId === recordId)),
+    matched: leads.filter((l) => confirmedHere(l) || (tieOf(l) === "MATCHED" && l.match.recruitmentId === recordId)),
+    possible: leads.filter((l) => !(confirmedHere(l) || (tieOf(l) === "MATCHED" && l.match.recruitmentId === recordId))),
     attention: [...(isLive(record) ? attentionFor(record, today) : []), ...links.map((l) => l.item)].sort((a, b) => LEVEL[a.level] - LEVEL[b.level]),
   };
 }

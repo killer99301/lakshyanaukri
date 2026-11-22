@@ -9,7 +9,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import type { Lead } from "@/lib/cms/discovery/repository";
 import type { AttentionItem } from "@/lib/cms/attention";
-import { STATUS_LABEL, intakeHref, safeHref, updateType } from "../discovery/lead-view";
+import { LINK_ORIGIN_LABEL, STATUS_LABEL, intakeHref, linkTo, safeHref, updateType } from "../discovery/lead-view";
 
 const C = { border: "rgba(148,163,184,0.14)", text: "#e2e8f0", muted: "#8c9bb8", accent: "#62b5ff", amber: "#d29922", red: "#f85149", card: "rgba(14,21,38,0.72)" };
 
@@ -17,11 +17,14 @@ interface JobUpdates { today: string; job: { id: string; title: string; live: bo
 
 export function LeadLine({ lead, recordId, possible }: { lead: Lead; recordId: string; possible: boolean }) {
   const candidate = lead.match.candidates.find((c) => c.id === recordId);
+  const link = linkTo(lead, recordId);
   return (
     <div data-job-update={lead.id} data-job-update-tie={possible ? "POSSIBLE" : "MATCHED"} style={{ borderTop: `1px solid ${C.border}`, padding: "8px 0", display: "grid", gap: 3 }}>
       <div><b>{updateType(lead.title)}</b> · <span style={{ overflowWrap: "anywhere" }}>{lead.title}</span> <span style={{ color: C.muted }}>({STATUS_LABEL[lead.status]})</span></div>
       <div style={{ color: C.muted }}>
-        {possible ? <span style={{ color: C.amber }}>May be about this job — not treated as this job&apos;s until you choose it: {candidate?.reason ?? lead.match.reason}</span> : <>Why it is tied to this job: {lead.match.reason}</>}
+        {link?.state === "CONFIRMED" ? <span data-job-update-link="CONFIRMED" style={{ color: C.accent }}>Confirmed as this job&apos;s update ({LINK_ORIGIN_LABEL[link.origin]})</span>
+          : possible ? <span style={{ color: C.amber }}>May be about this job — not treated as this job&apos;s until you choose it: {candidate?.reason ?? lead.match.reason}</span> : <>Why it is tied to this job: {lead.match.reason}</>}
+        {link?.state === "PROPOSED" && <span data-job-update-link="PROPOSED" style={{ color: C.amber }}> · Linked by a proposal, not confirmed: confirm or reject it in Updates needed</span>}
       </div>
       <div style={{ color: C.muted }}>
         Seen on: {lead.sources.map((s, i) => {

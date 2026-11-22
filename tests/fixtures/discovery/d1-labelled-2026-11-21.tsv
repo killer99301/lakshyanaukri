@@ -1,0 +1,358 @@
+set	portal	kind	title	org	nonrec	update	deadline
+sample	freejobalert-rss	NEW	VBU Faculty Recruitment 2026 – Apply Offline for 10 Professor, Associate & Assistant Professor Posts	Vinoba Bhave			UNKNOWN
+sample	freejobalert-rss	NEW	District Transport Office Yadadri Bhuvanagiri Road Safety Co-Ordinator Recruitment 2026 – Apply Offline	District Transport Office			UNKNOWN
+sample	freejobalert-rss	NEW	MOIL SAP Functional Consultant Recruitment 2026 – Apply Offline	MOIL			UNKNOWN
+sample	freejobalert-rss	NEW	AMU Instructor Recruitment 2026 – Apply Online	Aligarh Muslim			UNKNOWN
+sample	freejobalert-rss	NEW	KGMU Project Research Scientist I Recruitment 2026 – Apply Offline	King George			UNKNOWN
+sample	freejobalert-rss	NEW	MPMMCC Genetic Counsellor Recruitment 2026 – Apply Online	Malaviya Cancer			UNKNOWN
+sample	freejobalert-rss	NEW	BMC X-Ray Technician Recruitment 2026 – Apply Offline	?			UNKNOWN
+sample	freejobalert-rss	NEW	BMC Recruitment 2026 – Apply Offline for 3 Program Coordinator, DEO Posts	?			UNKNOWN
+sample	freejobalert-rss	NEW	NAM Recruitment 2026 – Apply Online for 2 Yoga Instructor, Physiotherapist Posts	?			UNKNOWN
+sample	freejobalert-rss	NEW	AMU CPC Assistant Professor Recruitment 2026 – Apply Online	Aligarh Muslim			UNKNOWN
+sample	freejobalert-rss	NEW	GMRC Recruitment 2026 – Apply Online for 12 Additional General Manager, Manager and More Posts	Gujarat Metro			UNKNOWN
+sample	freejobalert-rss	NEW	DHS Pudukkottai Staff Nurse Recruitment 2026 – Apply Offline for 14 Posts	District Health Society, Pudukkottai			UNKNOWN
+sample	freejobalert-rss	NEW	District Programme Officer, ICDS, Ballia Anganwadi Sahayika Recruitment 2026 – Apply Online for 486 Posts	ICDS, Ballia			UNKNOWN
+sample	freejobalert-rss	UPDATE	SGBAU Result 2026 Out - Direct Link to Check MCA & M.Sc Result Online @ sgbau.ac.in	Sant Gadge Baba	ACAD	RESULT	NA
+sample	freejobalert-rss	NEW	KV Karwar Recruitment 2026 – Walkin for 9 Primary Teacher, TGT English and More Posts	Kendriya Vidyalaya			UNKNOWN
+sample	freejobalert-rss	NEW	Canara Bank Doctor Recruitment 2026 – Apply Online	Canara Bank			UNKNOWN
+sample	freejobalert-rss	NEW	GSSSB Assistant Technical, Class III Recruitment 2026 – Apply Online for 14 Posts	Gujarat Subordinate			UNKNOWN
+sample	freejobalert-rss	NEW	Akola Janata Commercial Co-Operative Bank Recruitment 2026 – Apply Offline for 9 CA, Banking Law Officer and More Posts	Akola Janata			UNKNOWN
+sample	freejobalert-rss	NEW	NCPUL Principal Publication Officer Recruitment 2026 – Apply Offline	Urdu			UNKNOWN
+sample	freejobalert-rss	UPDATE	RMTMU PG Time Table 2026 Out - Check 1st & 3rd Semester Exam Dates Online @ rmtu.mponline.gov.in	?	ACAD	EXAM_DATE	NA
+sample	freejobalert-rss	NEW	Civil Court, Siwan Recruitment 2026 – Apply Offline for 3 Stenographer, Clerk, Peon/ Orderly Posts	Civil Court, Siwan			UNKNOWN
+sample	freejobalert-rss	NEW	Chief Medical Officer Shravasti Recruitment 2026 – Walkin for 13 Medical Officer, General Physician and More Posts	Chief Medical Officer,? Shravasti			UNKNOWN
+sample	freejobalert-rss	NEW	MPUAT Young Professional I Recruitment 2026 – Walkin	Maharana Pratap			UNKNOWN
+sample	freejobalert-rss	NEW	GBPUAT Project Assistant (Entomology) Recruitment 2026 – Apply Offline	Pant University			UNKNOWN
+sample	freejobalert-rss	NEW	Tiruvannamalai District Health Society Staff Nurse Recruitment 2026 – Apply Offline for 60 Posts	Tiruvannamalai District Health Society			UNKNOWN
+sample	freejobalert-rss	NEW	Gurucharan University Recruitment 2026 – Apply Online for 14 Assistant Professor, Controller of Examination Posts	Gurucharan University			UNKNOWN
+sample	freejobalert-rss	UPDATE	Calicut University Revaluation Result 2026 Out - Check PG Result Online at results.uoc.ac.in	Calicut University	ACAD	RESULT	NA
+sample	freejobalert-rss	NEW	JK High Court District Judge (Entry Level) Recruitment 2026 – Apply Online for 16 Posts	JK High Court			UNKNOWN
+sample	freejobalert-rss	NEW	BEML ITI Trainee Recruitment 2026 - Apply Online for 44 Fitter, Electrician Posts	BEML			UNKNOWN
+sample	freejobalert-rss	NEW	Samastipur Civil Court Recruitment 2026 – Apply Offline for 3 Stenographer, Clerk and More Posts	Samastipur Civil Court			UNKNOWN
+sample	freejobalert-rss	NEW	Principal District & Sessions Judge, Nalanda Recruitment 2026 – Apply Offline for 3 Stenographer, Clerk and More Posts	Sessions Judge, Nalanda			UNKNOWN
+sample	freejobalert-rss	UPDATE	Andhra University Results 2026 Out - Check UG & PG Result Online at andhrauniversity.edu.in	Andhra University	ACAD	RESULT	NA
+sample	freejobalert-rss	UPDATE	Punjabi University Patiala Result 2026 Out - Check B.Sc Result Online @ punjabiuniversity.ac.in	Punjabi University	ACAD	RESULT	NA
+sample	freejobalert-rss	NEW	KV Dharwad Recruitment 2026 – Walkin for 5 TGT, Primary Teacher and More Posts	Kendriya Vidyalaya			UNKNOWN
+sample	freejobalert-rss	NEW	District Health Society, Thiruvarur Staff Nurse Recruitment 2026 – Apply Offline for 59 Posts	District Health Society, Thiruvarur			UNKNOWN
+sample	freejobalert-rss	NEW	DHS Madurai Recruitment 2026 – Apply Offline for 62 Contractual / Temporary Staff Nurse Posts	District Health Society, Madurai			UNKNOWN
+sample	freejobalert-rss	UPDATE	Mumbai University B.Com Result 2026 Out - Check 3rd Year Results Online @ mu.ac.in	Mumbai University	ACAD	RESULT	NA
+sample	freejobalert-rss	NEW	MGU Research Associate Recruitment 2026 – Apply Online	?			UNKNOWN
+sample	freejobalert-rss	NEW	University of Kerala Research Assistant Recruitment 2026 – Apply Online	University of Kerala			UNKNOWN
+sample	freejobalert-rss	UPDATE	Kerala PSC Final Answer Key 2026 Out - Download Assistant Professor & Receptionist PDF	Kerala Public Service		ANSWER_KEY	NA
+sample	freejobalert-rss	UPDATE	Kerala PSC Final Answer Key 2026 Out - Download Livestock Inspector, Poultry Assistant & Other Posts PDF	Kerala Public Service		ANSWER_KEY	NA
+sample	freejobalert-rss	NEW	MAKAUT Training and Placement Officer Recruitment 2026 – Apply Online	Maulana Abul Kalam Azad			UNKNOWN
+sample	freejobalert-rss	UPDATE	IIIT Una Preliminary Screening Status 2026 Out - Associate Professor & Assistant Professor	IIIT Una		SHORTLIST	NA
+sample	freejobalert-rss	NEW	TSCAB Chief Executive Officer Recruitment 2026 – Apply Offline	Telangana State Co-operative Apex			UNKNOWN
+sample	freejobalert-rss	NEW	SACON Project Associate Recruitment 2026 – Apply Online	Salim Ali			UNKNOWN
+sample	freejobalert-rss	UPDATE	RBU 7th Semester Exam Schedule 2026 Out - Check B.A and B.F.A Exam Dates Online @ rbu.ac.in	Rabindra Bharati	ACAD	EXAM_DATE	NA
+sample	freejobalert-rss	UPDATE	NHM Asifabad Merit List 2026 Out - Download Staff Nurse, Physician & Other Posts PDF	NHM Asifabad		CUT_OFF_MERIT	NA
+sample	freejobalert-rss	UPDATE	GPSC Senior Drugs Inspector Final Answer Key 2026 Out - Download Class-2 Prelim Key PDF	Gujarat Public Service		ANSWER_KEY	NA
+sample	freejobalert-rss	NEW	IIT (ISM) Dhanbad Long-term Research Internship Recruitment 2026 – Apply Online	IIT \(ISM\) Dhanbad			UNKNOWN
+sample	freejobalert-rss	NEW	Rohini Courts, Delhi Court Auctioneer Recruitment 2026 – Apply Offline	Rohini Courts			UNKNOWN
+sample	freejobalert-rss	UPDATE	CONCOR Answer Key 2026 Objection Window - Management Trainee & Assistant Officer CBT, Opens 26 November	Container Corporation		ANSWER_KEY	NA
+sample	freejobalert-rss	UPDATE	APPSC Hall Ticket 2026 - Download Assistant Professor & Lecturer CBT Admit Card	Andhra Pradesh Public Service		ADMIT_CARD	NA
+sample	freejobalert-rss	NEW	Punjabi University Project Fellow Recruitment 2026 – Apply Online	Punjabi University			UNKNOWN
+sample	freejobalert-rss	UPDATE	GSRTC Conductor Provisional Merit List 2026 Out - Download Eligible Candidates List PDF	Gujarat State Road		CUT_OFF_MERIT	NA
+sample	freejobalert-rss	NEW	Jamui Civil Court Recruitment 2026 – Apply Offline for 3 Stenographer, Clerk, Peon Posts	Jamui Civil Court			UNKNOWN
+sample	freejobalert-rss	NEW	CEC Recruitment 2026 – Apply Offline for 4 Computer Programme Assistant, Producer and More Posts	?			UNKNOWN
+sample	freejobalert-rss	NEW	IIT Delhi Senior Project Assistant Recruitment 2026 – Apply Online	IIT Delhi			UNKNOWN
+sample	freejobalert-rss	NEW	DHS Namakkal Staff Nurse Recruitment 2026 – Apply Offline for 20 Posts	District Health Society, Namakkal			UNKNOWN
+sample	freejobalert-rss	NEW	WAMUL Recruitment 2026 – Apply Online for 3 Supervisor, Deputy Manager and More Posts	?			UNKNOWN
+sample	freejobalert-rss	UPDATE	SSC JE Telecom City Intimation Slip 2026 Out - Check Paper 1 Exam City at ssc.gov.in	Staff Selection		EXAM_CITY	NA
+sample	freejobalert-rss	NEW	CSIR Recruitment 2026 – Apply Online for 29 MTS, Driver and More Posts	?			UNKNOWN
+sample	freejobalert-rss	UPDATE	UPUMS Result 2026 Out - Check MBBS, MMLT, BMLT & BRIT Result Online @ upums.ac.in	Uttar Pradesh University of Medical	ACAD	RESULT	NA
+sample	freejobalert-rss	NEW	JRHMS Community Health Officer Recruitment 2026 – Apply Online for 1038 Posts	Jharkhand Rural Health			UNKNOWN
+sample	freejobalert-rss	NEW	IIIT Sonepat Recruitment 2026 – Apply Online for 7 Associate Professor and Assistant Professor Posts	IIIT Sonepat			UNKNOWN
+sample	freejobalert-rss	NEW	IIT Indore Research Associate (Mathematics) Recruitment 2026 – Apply Online	IIT Indore			UNKNOWN
+sample	freejobalert-rss	NEW	CAO Budgam Krishi Udyami Recruitment 2026 – Apply Offline	?			UNKNOWN
+sample	freejobalert-rss	UPDATE	SBI PO Interview Admit Card 2026 Out - Download Phase 3 Call Letter	State Bank		ADMIT_CARD	NA
+sample	freejobalert-rss	NEW	LBSH Senior Resident Recruitment 2026 – Walkin	Lal Bahadur Shastri			UNKNOWN
+sample	freejobalert-rss	UPDATE	HNGU M.Sc (CA & IT) Result 2026 Out - Check Semester 6 Repeater Result Online @ ngu.ac.in	North Gujarat University	ACAD	RESULT	NA
+sample	freejobalert-rss	NEW	DEPwD Hyderabad Recruitment 2026 – Apply Offline for 83 Junior Assistant, Sweeper and More Posts	Empowerment of Persons			UNKNOWN
+sample	freejobalert-rss	UPDATE	RSSB CET 12th Level Exam City 2026 Out - Check Rajasthan CET Exam District	Rajasthan Staff Selection		EXAM_CITY	NA
+sample	freejobalert-rss	NEW	NABARD Recruitment 2026 Notification Out – Apply Online for 24 Junior Project Associate, Senior Project Associate Posts	Agriculture and Rural Development			UNKNOWN
+sample	freejobalert-rss	NEW	AIIMS Bhubaneswar Recruitment 2026 – Walkin for 2 Junior Consultant, Research Officer Posts	AIIMS Bhubaneswar			UNKNOWN
+sample	freejobalert-rss	NEW	Mahabubnagar District Court Special Judicial Magistrate of Second Class Recruitment 2026 – Apply Offline	Mahabubnagar District Court			UNKNOWN
+sample	freejobalert-rss	NEW	PAJANCOA & RI Consultant Recruitment 2026 – Apply Offline	PAJANCOA			UNKNOWN
+sample	freejobalert-rss	NEW	District Health Society Tiruchirappalli Staff Nurses Recruitment 2026 – Apply Offline for 85 Posts	District Health Society,? Tiruchirappalli			UNKNOWN
+sample	freejobalert-rss	NEW	CSGRC Junior Research Fellow Recruitment 2026 – Walkin	?			UNKNOWN
+sample	freejobalert-rss	NEW	GMFC Recruitment 2026 – Apply Offline for 3 Assistant Professor, College Counsellor Posts	?			UNKNOWN
+sample	freejobalert-rss	UPDATE	KEA KSP Hall Ticket 2026 Out - Download Police Constable Admit Card	Karnataka Examinations		ADMIT_CARD	NA
+sample	freejobalert-rss	UPDATE	NCRTC Admit Card 2026 - Download Supervisor & Junior Maintainer CBT Hall Ticket	National Capital Region Transport		ADMIT_CARD	NA
+sample	freejobalert-rss	NEW	DDU Hospital Senior Resident Recruitment 2026 – Walkin for 28 Posts	Deen Dayal			UNKNOWN
+sample	freejobalert-rss	NEW	DHS Ariyalur Staff Nurse Recruitment 2026 – Apply Offline for 13 Posts	District Health Society, Ariyalur			UNKNOWN
+sample	freejobalert-rss	NEW	CSKHPKV Project Assistant Recruitment 2026 – Apply Offline	CSK Himachal			UNKNOWN
+sample	freejobalert-rss	NEW	District Social Welfare Office, Mayiladuthurai Recruitment 2026 – Apply Offline for 3 MTS, Account Assistant and More Posts	Social Welfare Office, Mayiladuthurai			UNKNOWN
+sample	freejobalert-rss	NEW	DHS Virudhunagar Staff Nurse Recruitment 2026 – Apply Offline for 59 Posts	District Health Society, Virudhunagar			UNKNOWN
+sample	freejobalert-rss	NEW	BRIC-ILS Accountant Recruitment 2026 – Apply Online	BRIC-Institute			UNKNOWN
+sample	freejobalert-rss	NEW	UoH Project Technical Support II Recruitment 2026 – Apply Online	University of Hyderabad			UNKNOWN
+sample	freejobalert-rss	NEW	DHS Tenkasi Staff Nurse Recruitment 2026 – Apply Offline for 49 Posts	District Health Society, Tenkasi			UNKNOWN
+sample	freejobalert-rss	NEW	MSC Bank Representative of Institutional Administrator Recruitment 2026 – Apply Offline	MSC Bank			UNKNOWN
+sample	freejobalert-rss	NEW	ANGRAU Part Time Medical Officer Recruitment 2026 – Walkin	Ranga Agricultural			UNKNOWN
+sample	freejobalert-rss	NEW	ANGRAU Teaching Assistant Recruitment 2026 – Walkin	Ranga Agricultural			UNKNOWN
+sample	sarkariresult-latest	NEW	UPESSC UP TGT Online Form 2026 | Last Date : 28/11/2026	Education Service Selection			OPEN
+sample	sarkariresult-latest	NEW	Damodar Valley Corporation Executive Trainee Online Form 2026 | Last Date 06/12/2026	Damodar Valley			OPEN
+sample	sarkariresult-latest	NEW	MP NHM Contract Staff Nurse Online Form 2026-27 | Last Date : 05/12/2026	National Health Mission, Madhya Pradesh			OPEN
+sample	sarkariresult-latest	NEW	State Bank of India SBI SCO Various Manager Post Online Form 2026 | Last Date : 10/12/2026	State Bank			OPEN
+sample	sarkariresult-latest	NEW	UPTET February 2027 Exam Online Form 2026 | Last Date : 23/12/2026	-	ELIG		OPEN
+sample	sarkariresult-latest	NEW	PGCIL Engineer Trainee Online Form 2026 | Last Date : 23/11/2026	Power Grid			OPEN
+sample	sarkariresult-latest	NEW	Haryana TET HTET Online Form 2026	-	ELIG		UNKNOWN
+sample	sarkariresult-latest	NEW	NLC Graduate Executive Online Form 2026 | Last Date: 14/12/2026	NLC India			OPEN
+sample	sarkariresult-latest	UPDATE	RSSB Junior Engineer JE Online Form 2026 (Re Open) | Last Date : 17/12/2026	Rajasthan Staff Selection		APPLICATION_REOPENED	OPEN
+sample	sarkariresult-latest	NEW	UKSSSC Constable and Other Post Online Form 2026 | Last Date : 25/12/2026	Uttarakhand Subordinate			OPEN
+sample	sarkariresult-latest	NEW	NLC India Executive Various Post Online Form 2026 | Last Date : 19/12/2026	NLC India			OPEN
+sample	sarkariresult-latest	NEW	CMP Degree College Assistant Professor Online Form 2026 | Last Date : 08/12/2026	CMP Degree College			OPEN
+sample	sarkariresult-latest	NEW	Assam Rifles Rally Recruitment Online Form 2026 | Last Date : 14/12/2026	Assam Rifles			OPEN
+sample	sarkariresult-latest	NEW	NTA SHRESTHA (NETS) Admission Online Form 2027 | Last Date : 30/11/2026	National Testing	ADM		OPEN
+sample	sarkariresult-latest	NEW	ISRO URSC Technician and Driver Online Form 2026 | Last Date : 20/11/2026	Indian Space Research			PASSED
+sample	sarkariresult-latest	NEW	Railway RRB NTPC 10+2 Under Graduate Online Form 2026 | Last Date : 15/11/2026	Railway Recruitment			PASSED
+sample	sarkariresult-latest	NEW	Exim Bank Management Trainee, Manager Online Form 2026 | Last Date : 11/12/2026	Export-Import			OPEN
+sample	sarkariresult-latest	NEW	UPPSC Various Post Online Form 2026 | Last Date : 04/12/2026	Uttar Pradesh Public Service			OPEN
+sample	sarkariresult-latest	NEW	ASRB ICAR Technical Assistant Online Form 2026 | Last Date : 17/12/2026	Agricultural Scientists			OPEN
+sample	sarkariresult-latest	NEW	Delhi DSSSB JE Electrical, MTS Online Form 2026 | Last Date : 11/12/2026	Delhi Subordinate			OPEN
+sample	sarkariresult-latest	NEW	Indian Airforce AFCAT 01/2027 Online Form | Last Date : 11/12/2026	Indian Air Force			OPEN
+sample	sarkariresult-latest	UPDATE	UPESSC UP Primary Teacher (Super TET) Edit / Correction Form 2026 | Last Date : 13/11/2026	Education Service Selection		CORRECTION_WINDOW	PASSED
+sample	sarkariresult-latest	NEW	Railway RRC NR Delhi Apprentices Online Form 2026 | Last Date : 11/12/2026	Railway Recruitment			OPEN
+sample	sarkariresult-latest	NEW	UPSSSC 10+2 Inter Level Various Post (Lower PCS) Online Form 2026 | Last Date : 01/12/2026	Uttar Pradesh Subordinate Services			OPEN
+sample	sarkariresult-latest	NEW	Hindustan Copper Limited HCL Apprentice Online Form 2026 | Last Date : 24/11/2026	Hindustan Copper			OPEN
+sample	sarkariresult-latest	NEW	Bihar Vidhan Sabha JSA and Office Attendant Post Online Form 2026 | Last Date : 06/12/2026	Bihar Vidhan Sabha			OPEN
+sample	sarkariresult-latest	NEW	BHU Non Teaching Various Post Online Form 2026 | Last Date : 25/11/2026	Banaras Hindu			OPEN
+sample	sarkariresult-latest	NEW	Railway RRB NTPC Graduate Level CEN 06/2026 Online Form | Last Date 08/11/2026	Railway Recruitment			PASSED
+sample	sarkariresult-latest	NEW	Hindustan Copper Limited HCL Apprentice Online Form 2026 | Last Date : 24/11/2026	Hindustan Copper			OPEN
+sample	sarkariresult-latest	NEW	NTA CSIR UGC NET December 2026 Online Form | Last Date : 09/11/2026	National Testing	ELIG		PASSED
+sample	sarkariresult-latest	NEW	UP Anganwadi Helper Online Form 2026 | Last Date : District Wise	-			UNKNOWN
+sample	sarkariresult-latest	NEW	Uttar Pradesh UP Anganwadi Worker Bharti Online Form 2026	-			UNKNOWN
+sample	sarkariresult-latest	NEW	Indian Bank Apprentice Online Form 2026 | Last Date : 25/11/2026	Indian Bank			OPEN
+sample	sarkariresult-latest	NEW	National Insurance NICL Graduate Apprentice Online Form 2026 | Last Date : 18/11/2026	National Insurance			PASSED
+sample	sarkariresult-latest	NEW	Supreme Court of India Court Assistant Technical Online Form 2026 | Last Date : 24/11/2026	Supreme Court			OPEN
+sample	sarkariresult-latest	NEW	UP ECCE Educator Kanpur Nagar Online Form 2026 | Last Date : 10/11/2026	-			PASSED
+sample	sarkariresult-latest	NEW	UP Bulandshahar ECCE Educator Online Form 2026 | Last Date : 18/11/2026	-			PASSED
+sample	sarkariresult-latest	UPDATE	NTA UGC NET December 2026 Correction / Edit Form	National Testing	ELIG	CORRECTION_WINDOW	UNKNOWN
+sample	sarkariresult-latest	NEW	NTA UGC NET December 2026 Online Form | Last Date : 31/10/2026	National Testing	ELIG		PASSED
+sample	sarkariresult-latest	NEW	BCECEB Senior Resident and Tutor Online Form 2026 | Last Date : 23/11/2026	BCECE			OPEN
+sample	sarkariresult-latest	NEW	AFMS Medical Officer Online Form 2026 | Last Date : 18/11/2026	Armed Forces Medical			PASSED
+sample	sarkariresult-latest	NEW	RITES Assistant Manager Online Form 2026 | Last Date : 20/11/2026	RITES			PASSED
+sample	sarkariresult-latest	NEW	AEES Teaching Various Post Online Form 2026 | Last Date : 22/11/2026	Atomic Energy Education			OPEN
+sample	sarkariresult-latest	NEW	ONGC Various Trade Apprentice Online Form 2026 | Last Date : 20/11/2026	Oil and Natural Gas			PASSED
+sample	sarkariresult-latest	NEW	Railway RRB Ministerial and Isolated Post CEN 09/2026 Online Form 2026 | Last Date : 04/12/2026	Railway Recruitment			OPEN
+sample	sarkariresult-latest	NEW	UPBOCW Coordinator Online Form 2026 | Last Date : 07/11/2026	Construction Workers			PASSED
+sample	sarkariresult-latest	NEW	UPBOCW Lab Attendant Online Form 2026 | Last Date : 07/11/2026	Construction Workers			PASSED
+sample	sarkariresult-latest	NEW	NPCIL Various Trade Apprentice Online Form 2026 | Last Date : 18/11/2026	Nuclear Power			PASSED
+sample	sarkariresult-latest	UPDATE	UPSSSC Stenographer 2023 Document Uploads | Last Date : 11/11/2026	Uttar Pradesh Subordinate Services		DOCUMENT_UPLOAD	PASSED
+sample	sarkariresult-latest	UPDATE	UPSSSC Stenographer 2024 Documents Upload	Uttar Pradesh Subordinate Services		DOCUMENT_UPLOAD	UNKNOWN
+sample	sarkariresult-latest	UPDATE	Rajasthan Safai Karamchari Online Correction / Edit Form 2026 | Last Date : 04/11/2026	-		CORRECTION_WINDOW	PASSED
+sample	sarkariresult-latest	NEW	UPESSC UP Primary Teacher Online Form 2026 for 12405 Post | Last Date : 04/11/2026	Education Service Selection			PASSED
+sample	sarkariresult-latest	NEW	Dr. RMLIMS Non Teaching Various Post Online Form 2026 | Last Date : 20/11/2026	Ram Manohar Lohia			PASSED
+sample	sarkariresult-latest	NEW	UP Kushinagar ECCE Educator Online Form 2026 | Last Date : 04/11/2026	-			PASSED
+sample	sarkariresult-latest	NEW	DSSSB Delhi District Courts Various Post Online Form 2026 | Last Date : 04/11/2026	Delhi Subordinate			PASSED
+sample	sarkariresult-latest	NEW	Bihar School Librarian Eligibility Test SLET Online Form 2026 | Last Date : 31/10/2026	-	ELIG		PASSED
+sample	sarkariresult-latest	NEW	BPSC School Teacher TRE 4.0 Online Form 2026 | Last Date : 02/11/2026	Bihar Public Service			PASSED
+sample	sarkariresult-latest	NEW	UPPSC Review Officer RO ARO Online Form 2026 | Last Date : 26/11/2026	Uttar Pradesh Public Service			OPEN
+sample	sarkariresult-latest	NEW	UPESSC UP Principal Inter Level Online Form 2026 | Last Date : 22/11/2026	Education Service Selection			OPEN
+sample	sarkariresult-latest	NEW	UPESSC UP Headmaster Online Form 2026 | Last Date : 22/11/2026	Education Service Selection			OPEN
+sample	sarkariresult-latest	NEW	UP Rampur ECCE Educator Online Form 2026 | Last Date : 30/10/2026	-			PASSED
+sample	sarkariresult-latest	NEW	UP ECCE Educator Fatehpur Online Form 2026 | Last Date : 07/11/2026	-			PASSED
+sample	sarkariresult-latest	NEW	LIC HFL Apprentice Online Online Form 2026 for 232 Post | Last Date : 01/11/2026	LIC H(ousing|FL)			PASSED
+sample	sarkariresult-latest	NEW	NWR RRC Jaipur Apprentices Online Form 2026 | Last Date : 22/11/2026	Railway Recruitment			OPEN
+sample	sarkariresult-latest	NEW	UPSSSC Physical Instructor & Other Post Online Form 2026 for 412 Post | Last Date : 06/11/2026	Uttar Pradesh Subordinate Services			PASSED
+sample	sarkariresult-latest	NEW	Railway RRB Station Master Online Form 2026 | Last Date : 25/11/2026	Railway Recruitment			OPEN
+sample	sarkariresult-latest	NEW	BHEL Artisan Various Trade Post Online Form 2026 | Last Date : 18/11/2026	Bharat Heavy			PASSED
+sample	sarkariresult-latest	NEW	Supreme Court of India Court Master Online Form 2026 | Last Date : 15/11/2026	Supreme Court			PASSED
+sample	sarkariresult-latest	UPDATE	UP PGT 2026 Correction / Edit Form | Last Date : 21/10/2026	-		CORRECTION_WINDOW	PASSED
+sample	sarkariresult-latest	NEW	ICSIL Data Entry Operator DEO Post Online Form 2026 | Last Date : 18/10/2026	ICSIL			PASSED
+sample	sarkariresult-latest	NEW	CWC Assistant Manager and Junior Executive Online Form 2026 | Last Date : 15/11/2026	?			PASSED
+sample	sarkariresult-latest	UPDATE	United India Insurance UIIC AO Admit Card 2026 for 225 Post | Last Date : 01/10/2026	United India		ADMIT_CARD	NA
+sample	sarkariresult-latest	NEW	MPESB MP Police Constable Driver Online Form 2026 | Last Date : 28/10/2026	Employees? Selection Board			PASSED
+sample	sarkariresult-latest	NEW	Supreme Court of India Junior Court Attendant Online Form 2026 | Last Date : 25/11/2026	Supreme Court			OPEN
+sample	sarkariresult-latest	NEW	Army 10+2 TES 57th Online Form 2026 | Last Date : 12/11/2026	Indian Army			PASSED
+sample	sarkariresult-latest	NEW	UP Jhansi ECCE Educator Online Form 2026 | Last Date : 16/10/2026	-			PASSED
+sample	sarkariresult-latest	NEW	IFFCO Agriculture Graduate Trainee AGT Online Form 2026 | Last Date : 14/10/2026	IFFCO			PASSED
+sample	sarkariresult-latest	NEW	Supreme Court of India Senior Personal Assistant Online Form 2026 | Last Date : 20/11/2026	Supreme Court			PASSED
+sample	sarkariresult-latest	NEW	Rajasthan Safai Karamchari Online Form 2026 | Last Date : 28/10/2026	-			PASSED
+sample	sarkariresult-latest	NEW	Delhi DSSSB Sweeper, Safai Karamchari, Chowkidar Post Online Form 2026 | Last Date : 13/11/2026	Delhi Subordinate			PASSED
+sample	sarkariresult-latest	NEW	DAV Staff Various Post Online Form 2026 | Last Date : 11/10/2026	?			PASSED
+sample	sarkariresult-latest	NEW	National Insurance NICL Administrative Officers AO Online Form 2026 | Last Date : 28/10/2026	National Insurance			PASSED
+sample	sarkariresult-latest	NEW	Coast Guard Navik / Yantrik Online Form 2026 | Last Date : 21/10/2026	Coast Guard			PASSED
+sample	sarkariresult-latest	NEW	MP High Court MPHC Stenographer Grade II Online Form 2026 | Last Date : 27/10/2026	MP High Court			PASSED
+sample	sarkariresult-latest	NEW	UP Waste Land Development Department Computer Operator Online Form 2026 | Last Date : 13/10/2026	Waste Land Development			PASSED
+sample	sarkariresult-latest	NEW	UP Van Nigam Scalar Online Form 2026 | Last Date : 08/10/2026	UP Van Nigam			PASSED
+sample	sarkariresult-latest	NEW	UP Shahjahanpur ECCE Educator Online Form 2026 | Last Date : 21/10/2026	-			PASSED
+sample	sarkariresult-latest	NEW	Supreme Court of India Junior Court Assistant Online Form 2026	Supreme Court			UNKNOWN
+sample	sarkariresult-latest	NEW	UP Mathura ECCE Educator Online Form 2026 | Last Date : 08/10/2026	-			PASSED
+sample	sarkariresult-latest	NEW	UP Ayodhya ECCE Educator Online Form 2026 | Last Date : 13/10/2026	-			PASSED
+sample	sarkariresult-latest	NEW	CSJMU Kanpur Teaching Post Online Form 2026 | Last Date : 31/10/2026	Chhatrapati Shahu			PASSED
+sample	sarkariresult-latest	NEW	MPESB Group 3 Sub Engineer and Other Post Online Form 2026 | Last Date : 27/10/2026	Employees? Selection Board			PASSED
+sample	sarkariresult-latest	NEW	UPSSSC Sports Directorate Online Form 2026 for 108 Post | Last Date : 04/11/2026	Uttar Pradesh Subordinate Services			PASSED
+sample	sarkariresult-latest	NEW	Jharkhand JSSC Para Teacher Online Form 2026 | Last Date : 18/10/2026	Jharkhand Staff Selection			PASSED
+sample	sarkariresult-latest	NEW	ITBP Head Constable Online Form 2026 for 37 Post | Last Date : 27/10/2026	Indo-Tibetan			PASSED
+sample	sarkariresult-latest	NEW	Canara Bank Apprentices Online Form 2026 | Last Date : 17/10/2026	Canara Bank			PASSED
+sample	sarkariresult-latest	NEW	Bank of India BOI Specialist Officers SO Online Form 2026 | Last Date : 05/10/2026	Bank of India			PASSED
+sample	sarkariresult-latest	NEW	SBI SCO Wealth & Other Post Online Form 2026 | Last Date : 05/10/2026	State Bank			PASSED
+sample	sarkariresult-latest	NEW	IBPS RRB Gramin Bank 15th Online Form 2026 | Last Date : 27/09/2026	Institute of Banking			PASSED
+sample	sarkariresult-latest	NEW	Bihar BTSC Touring Veterinary Officer Online form 2026 | Last Date : 23/10/2026	Bihar Technical Service			PASSED
+sample	govtjobguru-latest	NEW	NHM MP Staff Nurse Recruitment 2026 – Apply Online for 301 Posts	National Health Mission, Madhya Pradesh			UNKNOWN
+sample	govtjobguru-latest	NEW	SIDBI Grade A and B Recruitment 2026 – Apply Online for 68 General and Specialist Stream Posts	Small Industries Development			UNKNOWN
+sample	govtjobguru-latest	NEW	KSFES Fire Fighter Recruitment 2026 – Apply Online for 460 Posts	Karnataka State Fire			UNKNOWN
+sample	govtjobguru-latest	NEW	NHM TN Staff Nurse Recruitment 2026 – Apply for 1695 Posts	National Health Mission, Tamil Nadu			UNKNOWN
+sample	govtjobguru-latest	NEW	NLC Executive Recruitment 2026 – Apply Online for 145 Various Posts	NLC India			UNKNOWN
+sample	govtjobguru-latest	NEW	DHFWS Purulia Recruitment 2026 – Apply Online for 108 Medical Officer & Other Posts	Purulia			UNKNOWN
+sample	govtjobguru-latest	NEW	DLSA West Champaran PLV Recruitment 2026 – Apply for 150 Para Legal Volunteer Posts	West Champaran			UNKNOWN
+sample	govtjobguru-latest	NEW	NABARD Junior Project Associate Recruitment 2026 – Apply Online for 24 Various Posts	Agriculture and Rural Development			UNKNOWN
+sample	govtjobguru-latest	NEW	BEML ITI Trainee Recruitment 2026 – Apply Online for 44 Group C Posts	BEML			UNKNOWN
+sample	govtjobguru-latest	NEW	BEML Executive Recruitment 2026 – Apply Online for 83 Engineer & Manager Posts	BEML			UNKNOWN
+sample	govtjobguru-latest	NEW	DHS Dharmapuri Staff Nurse Recruitment 2026 – Apply for 57 Posts	Dharmapuri			UNKNOWN
+sample	govtjobguru-latest	NEW	DHS Salem Staff Nurse Recruitment 2026 – Apply for 100 Posts	Salem			UNKNOWN
+sample	govtjobguru-latest	NEW	CRSU Jind Teaching Recruitment 2026 – Apply Online for 68 Posts	Chaudhary Ranbir Singh			UNKNOWN
+sample	govtjobguru-latest	NEW	NSIC Manager Recruitment 2026 – Apply Online for 41 Various Posts	National Small Industries			UNKNOWN
+sample	govtjobguru-latest	NEW	NSIC Recruitment 2026 – Apply Online for 42 General Manager & Assistant Manager Posts	National Small Industries			UNKNOWN
+sample	govtjobguru-latest	UPDATE	UPSSSC Livestock Extension Officer Result 2026 Declared	Uttar Pradesh Subordinate Services		RESULT	NA
+sample	govtjobguru-latest	UPDATE	UP Special TET Result 2026 Declared	-	ELIG	RESULT	NA
+sample	govtjobguru-latest	UPDATE	OPSC Assistant Fisheries Officer Result 2026 Declared	Odisha Public Service		RESULT	NA
+sample	govtjobguru-latest	UPDATE	OSSSC RI ARI AMIN Result 2026 Out	Odisha Subordinate Staff		RESULT	NA
+sample	govtjobguru-latest	UPDATE	OSSSC Nursing Officer Result 2026 Declared	Odisha Subordinate Staff		RESULT	NA
+sample	govtjobguru-latest	UPDATE	UPESSC Principal Result 2026 Declared	Education Service Selection		RESULT	NA
+sample	govtjobguru-latest	UPDATE	IBPS Probationary Officer PO Mains Result 2026	Institute of Banking		RESULT	NA
+sample	govtjobguru-latest	UPDATE	BPSC Prosecution Officer Result 2026 Declared	Bihar Public Service		RESULT	NA
+sample	govtjobguru-latest	UPDATE	RSSB 12th Level CET Exam City Detail 2026	Rajasthan Staff Selection		EXAM_CITY	NA
+sample	govtjobguru-latest	UPDATE	SBI PO Interview Call Letter 2026 Out	State Bank		ADMIT_CARD	NA
+sample	govtjobguru-latest	UPDATE	UIIC AO Mains Admit Card 2026 Out	United India		ADMIT_CARD	NA
+sample	govtjobguru-latest	UPDATE	HP High Court Process Server Admit Card 2026	HP High Court		ADMIT_CARD	NA
+sample	govtjobguru-latest	UPDATE	TGPRB SCT SI Civil Admit Card 2026	Telangana State Level Police		ADMIT_CARD	NA
+sample	govtjobguru-latest	UPDATE	OSSSC Forest Guard Excise Constable PET Admit Card 2026	Odisha Subordinate Staff		ADMIT_CARD	NA
+sample	govtjobguru-latest	UPDATE	OSSC CGLRE Specialist 2025 Prelims Admit Card	Odisha Staff Selection		ADMIT_CARD	NA
+sample	govtjobguru-latest	UPDATE	SSB Odisha Junior Assistant & Clerk Revised Exam Date 2026	State Selection Board, Odisha		EXAM_DATE	NA
+sample	govtjobguru-latest	UPDATE	OPSC Assistant Agriculture Engineer Answer Key 2026	Odisha Public Service		ANSWER_KEY	NA
+sample	govtjobguru-latest	UPDATE	OPSC Geologist Answer Key 2026 Released	Odisha Public Service		ANSWER_KEY	NA
+sample	govtjobguru-latest	UPDATE	Allahabad High Court Private Secretary Answer Key 2026 Released	Allahabad High Court		ANSWER_KEY	NA
+sample	govtjobguru-latest	UPDATE	SSC JE Answer Key 2026 Released	Staff Selection Commission		ANSWER_KEY	NA
+sample	govtjobguru-latest	UPDATE	SSC CHSL Tier 2 Final Answer Key 2026	Staff Selection Commission		ANSWER_KEY	NA
+sample	govtjobguru-latest	UPDATE	KPSC KAS Prelims Answer Key 2026 Out	?		ANSWER_KEY	NA
+sample	govtjobguru-latest	UPDATE	UPSSSC Pharmacist Ayurvedic 2024 Revised Answer Key	Uttar Pradesh Subordinate Services		ANSWER_KEY	NA
+sample	govtjobguru-latest	UPDATE	UPSSSC Technical Assistant Group C Mains Revised Answer Key 2026	Uttar Pradesh Subordinate Services		ANSWER_KEY	NA
+heldout	sarkariresult-latest	NEW	Bihar BTSC Food Safety Extension Officer Online form 2026 | Last Date : 24/10/2026	Bihar Technical Service			PASSED
+heldout	sarkariresult-latest	NEW	CAPF ITBP Medical Officer Online Form 2026 | Last Date : 08/09/2026	Indo-Tibetan			PASSED
+heldout	sarkariresult-latest	NEW	UP Sant Ravidas Nagar ECCE Educator Online Form 2026 | Last Date : 07/08/2026	-			PASSED
+heldout	sarkariresult-latest	UPDATE	HSSC Group D Correction / Edit Form 2026	Haryana Staff Selection		CORRECTION_WINDOW	UNKNOWN
+heldout	sarkariresult-latest	NEW	UPSRLM उत्तर प्रदेश राज्य ग्रामीण अजीविका मिशन Various Post Online Form 2026	UPSRLM|Rural Livelihood|अजीविका			UNKNOWN
+heldout	sarkariresult-latest	NEW	AFCAT 02/2026 Online Form	Indian Air Force			UNKNOWN
+heldout	sarkariresult-latest	NEW	Patna High Court Technical Assistant Online Form 2026	Patna High Court			UNKNOWN
+heldout	sarkariresult-latest	NEW	Indian Army Agniveer Rally Recruitment Online Form 2026	Indian Army			UNKNOWN
+heldout	sarkariresult-latest	NEW	SSC Combined Graduate Level CGL Online Form 2025	Staff Selection			UNKNOWN
+heldout	sarkariresult-latest	NEW	NTA UGC NET June 2025 Online Form	National Testing	ELIG		UNKNOWN
+heldout	sarkariresult-latest	NEW	SSC CGL 2024 Option Form, Final Vacancy Details	Staff Selection			UNKNOWN
+heldout	sarkariresult-latest	NEW	UP Aganwadi Bharti Online Form 2025	-			UNKNOWN
+heldout	sarkariresult-latest	NEW	AFCAT 01/2025 Online Form	Indian Air Force			UNKNOWN
+heldout	sarkariresult-latest	NEW	MPESB Primary School MPTET Online Form 2024	Employees? Selection Board	ELIG		UNKNOWN
+heldout	sarkariresult-latest	UPDATE	SSC MTS 2024 Correction / Edit Form	Staff Selection		CORRECTION_WINDOW	UNKNOWN
+heldout	sarkariresult-latest	NEW	UCO Bank Apprentices Online Form 2024	UCO Bank			UNKNOWN
+heldout	sarkariresult-latest	NEW	Air Force Medical Assistant Group Y Online Form 2024	Air Force			UNKNOWN
+heldout	sarkariresult-latest	NEW	UPSC ESIC Nursing Officer Online Form 2024	Union Public Service			UNKNOWN
+heldout	sarkariresult-latest	NEW	RPSC Senior Teacher TGT Online Form 2024	Rajasthan Public Service			UNKNOWN
+heldout	sarkariresult-latest	NEW	Rajasthan High Court System Assistant Online Form 2024	Rajasthan High Court			UNKNOWN
+heldout	sarkariresult-latest	NEW	Haryana TET HTET Online Form 2023	-	ELIG		UNKNOWN
+heldout	sarkariresult-latest	NEW	UPSC Engineering Services 2024 Online Form	Union Public Service			UNKNOWN
+heldout	sarkariresult-latest	NEW	SSC CPO SI Online Form 2023	Staff Selection			UNKNOWN
+heldout	sarkariresult-latest	NEW	NTA CNCI LDC, Lab Technician Online Form 2023	National Testing			UNKNOWN
+heldout	sarkariresult-latest	NEW	Central Bank of India Apprentices Online Form 2023	Central Bank of India			UNKNOWN
+heldout	sarkariresult-latest	NEW	UP Panchayat Sahayak DEO Recruitment 2023	-			UNKNOWN
+heldout	sarkariresult-latest	NEW	Naval Dockyard Apprentice Visakhapatnam Online Form 2022	Naval Dockyard			UNKNOWN
+heldout	sarkariresult-latest	NEW	UPSSSC Junior Assistant 09-Exam/2022 Online Form	Uttar Pradesh Subordinate Services			UNKNOWN
+heldout	sarkariresult-latest	NEW	UPSC Engineering Services 2023 Online Form	Union Public Service			UNKNOWN
+heldout	sarkariresult-latest	NEW	UPPCL Computer Assistant Online Form 2022	UPPCL|Power Corporation			UNKNOWN
+heldout	sarkariresult-latest	NEW	NIELIT CCC Online Form 2022 for August Exam	NIELIT|Electronics and Information	COURSE		UNKNOWN
+heldout	sarkariresult-latest	NEW	RPSC Senior Teacher II Online Form 2022	Rajasthan Public Service			UNKNOWN
+heldout	sarkariresult-latest	NEW	SSC 10+2 CHSL Online Form 2022	Staff Selection			UNKNOWN
+heldout	sarkariresult-latest	NEW	UKSSSC Junior Engineer Online Form 2021	Uttarakhand Subordinate			UNKNOWN
+heldout	sarkariresult-latest	NEW	UPPCL Camp Assistant Online Form 2021	UPPCL|Power Corporation			UNKNOWN
+heldout	sarkariresult-latest	NEW	UKSSSC Forest Guard Online Form 2021	Uttarakhand Subordinate			UNKNOWN
+heldout	sarkariresult-latest	NEW	BPSC AAO Online Form 2021	Bihar Public Service			UNKNOWN
+heldout	sarkariresult-latest	NEW	India Post GDS Bihar / Maharashtra Online Form 2021	India Post|Department of Posts			UNKNOWN
+heldout	sarkariresult-latest	NEW	RPSC Assistant Testing Officer Online Form 2021	Rajasthan Public Service			UNKNOWN
+heldout	sarkariresult-latest	NEW	BARC Stipendiary Trainee Online Form 2020	Bhabha Atomic			UNKNOWN
+heldout	sarkariresult-latest	NEW	Indian Army JAG 26 Online Form 2020	Indian Army			UNKNOWN
+heldout	sarkariresult-latest	NEW	Railway NFR Apprentice Online Form 2020	Railway			UNKNOWN
+heldout	sarkariresult-latest	NEW	SBI SCO Various Post Online Form 2020	State Bank			UNKNOWN
+heldout	sarkariresult-latest	UPDATE	MP High School TET Varg I Online Counselling 2020	-	*	OTHER	NA
+heldout	sarkariresult-latest	NEW	UP Teacher Transfer Online Form 2020	-	*		UNKNOWN
+heldout	sarkariresult-latest	NEW	CCRAS Central Council Research LDC UDC Online Form 2019	CCRAS|Central Council			UNKNOWN
+heldout	sarkariresult-latest	NEW	UPPCL Assistant Engineer AE Online Form 2019	UPPCL|Power Corporation			UNKNOWN
+heldout	sarkariresult-latest	NEW	LIC HFL Assistant, Other Post Online Form 2019	LIC H(ousing|FL)			UNKNOWN
+heldout	sarkariresult-latest	NEW	MPIDC Junior Engineer, AE Online Form 2019	MPIDC|Industrial Development			UNKNOWN
+heldout	sarkariresult-latest	NEW	UPSC CPF (AC) Online Form 2019	Union Public Service			UNKNOWN
+heldout	sarkariresult-latest	NEW	FCI Various Post Online Form 2019	FCI|Food Corporation			UNKNOWN
+heldout	sarkariresult-latest	NEW	Assam Rifles Rally Online Form 2018	Assam Rifles			UNKNOWN
+heldout	sarkariresult-latest	NEW	UP Police Constable Online Form 2018	?			UNKNOWN
+heldout	sarkariresult-latest	NEW	Bihar Panchayati Raj PRD Technical Assistant, Accountant Online Form 2018	?			UNKNOWN
+heldout	sarkariresult-latest	NEW	MP BTC Admission Online Form 2018	-	ADM		UNKNOWN
+heldout	sarkariresult-latest	NEW	UPPSC Direct Recruitment Online Form 2018	Uttar Pradesh Public Service			UNKNOWN
+heldout	sarkariresult-latest	NEW	Supreme Court SCI Chamber / Court Attendant Online Form 2018	Supreme Court			UNKNOWN
+heldout	sarkariresult-latest	NEW	UPPSC Direct Recruitment Online Form 2018	Uttar Pradesh Public Service			UNKNOWN
+heldout	sarkariresult-latest	NEW	NWR Railway RRC Jaipur Apprentice Online Form 2017	Railway			UNKNOWN
+heldout	sarkariresult-latest	NEW	Jharkhand SSC JSSC Radio Operator Online Form 2017	Jharkhand Staff Selection			UNKNOWN
+heldout	sarkariresult-latest	NEW	MPKVV Office Assistant Online Form 2017	MPKVV|Krishi Vidyapeeth			UNKNOWN
+heldout	sarkariresult-latest	NEW	BHU UET Under Graduate Admission Online Form 2017	Banaras Hindu	ADM		UNKNOWN
+heldout	sarkariresult-latest	NEW	UPSSSC Combined Technical Service Online Form 2016	Uttar Pradesh Subordinate Services			UNKNOWN
+heldout	sarkariresult-latest	NEW	Bihar BPSC 60,61,62 Common Pre Exam 2016 Online Form	Bihar Public Service			UNKNOWN
+fresh	sarkariresult-latest	NEW	UP Dairy Development DEO Data Entry Operator Recruitment 2026 | Last Date : 18/09/2026	Dairy Development			PASSED
+fresh	sarkariresult-latest	UPDATE	UP Bijnor ECCE Educator Online Form 2026 Date Extended | Last Date : 10/09/2026	-		DATE_EXTENSION	PASSED
+fresh	sarkariresult-latest	NEW	Air Force Agniveer Vayu Musician Online Form 2026	Air Force			UNKNOWN
+fresh	sarkariresult-latest	NEW	ISRO ISTRAC Various Post Online Form 2026 | Last Date : 20/07/2026	ISRO|Indian Space Research			PASSED
+fresh	sarkariresult-latest	NEW	Allahabad High Court RO / ARO / CA Online Form 2026	Allahabad High Court			UNKNOWN
+fresh	sarkariresult-latest	NEW	ITBP Assistant Commandant Engineer Online Form 2026	Indo-Tibetan			UNKNOWN
+fresh	sarkariresult-latest	NEW	BSNL Senior Executive Trainee SET Online Form 2026	BSNL|Bharat Sanchar			UNKNOWN
+fresh	sarkariresult-latest	NEW	Central Silk Board CSB Scientist B Online Form 2026	Central Silk Board			UNKNOWN
+fresh	sarkariresult-latest	NEW	UPPSC Various Post Direct Recruitment Online Form 2025	Uttar Pradesh Public Service			UNKNOWN
+fresh	sarkariresult-latest	NEW	NCL CIL Apprentices Online Form 2025	Northern Coalfields|Coal India			UNKNOWN
+fresh	sarkariresult-latest	NEW	Railway RRB Ministerial and Isolated Post Online Form 2025	Railway Recruitment			UNKNOWN
+fresh	sarkariresult-latest	NEW	RPSC Senior Teacher Gr II TGT Online Form 2024	Rajasthan Public Service			UNKNOWN
+fresh	sarkariresult-latest	UPDATE	CTET December 2024 Correction / Edit Form	-	ELIG	CORRECTION_WINDOW	UNKNOWN
+fresh	sarkariresult-latest	NEW	SSC GD Constable Online Form 2024	Staff Selection			UNKNOWN
+fresh	sarkariresult-latest	NEW	RRB Junior Engineer JE Online Form 2024	Railway Recruitment			UNKNOWN
+fresh	sarkariresult-latest	NEW	PGCIL Engineer Trainee Online Form 2024	Power Grid			UNKNOWN
+fresh	sarkariresult-latest	NEW	Dr RMLIMS Lucknow Nursing Officer Online Form 2024	Ram Manohar Lohia			UNKNOWN
+fresh	sarkariresult-latest	NEW	UPSSSC Junior Analyst Food Online Form 2024	Uttar Pradesh Subordinate Services			UNKNOWN
+fresh	sarkariresult-latest	NEW	CSIR CBRI Technical Assistant Online Form 2024	CBRI|Building Research			UNKNOWN
+fresh	sarkariresult-latest	NEW	BPSC 69th Mains Online Form 2023	Bihar Public Service			UNKNOWN
+fresh	sarkariresult-latest	NEW	BPSC Civil Judge 32 Mains Online Form 2023	Bihar Public Service			UNKNOWN
+fresh	sarkariresult-latest	NEW	BSEB STET Online Form 2023	BSEB|Bihar School Examination	ELIG		UNKNOWN
+fresh	sarkariresult-latest	NEW	RSMSSB Junior Accountant Online Form 2023	Rajasthan Staff Selection			UNKNOWN
+fresh	sarkariresult-latest	NEW	RBI Officers Grade B Online Form 2023	RBI|Reserve Bank			UNKNOWN
+fresh	sarkariresult-latest	NEW	YIL Ordnance Factory Apprentice Online Form 2023	YIL|Yantra India|Ordnance			UNKNOWN
+fresh	sarkariresult-latest	NEW	CRPF HC Ministerial and ASI Steno Online Form 2023	Central Reserve Police			UNKNOWN
+fresh	sarkariresult-latest	NEW	AFCAT 01/2023 Online Form	Air Force			UNKNOWN
+fresh	sarkariresult-latest	NEW	Army Nursing Assistant Rally Online Form 2022	Army			UNKNOWN
+fresh	sarkariresult-latest	NEW	SSC Stenographer Online Form 2022	Staff Selection			UNKNOWN
+fresh	sarkariresult-latest	NEW	Indian Army Agniveer Rally Recruitment Online Form 2022	Indian Army			UNKNOWN
+fresh	sarkariresult-latest	NEW	MPPSC Pre 2021 Online Form	Madhya Pradesh Public Service			UNKNOWN
+fresh	sarkariresult-latest	NEW	Join Indian Army NCC 52 Entry Online Form 2022	Indian Army			UNKNOWN
+fresh	sarkariresult-latest	NEW	UP Police Assistant Operator Online Form 2022	?			UNKNOWN
+fresh	sarkariresult-latest	NEW	Haryana TET HTET Online Form 2021	-	ELIG		UNKNOWN
+fresh	sarkariresult-latest	NEW	RRC NR Apprentice Online Form 2021	Railway			UNKNOWN
+fresh	sarkariresult-latest	NEW	ASRB AO, FAO Online Form 2021	Agricultural Scientists			UNKNOWN
+fresh	sarkariresult-latest	NEW	UPSC NDA II Online Form 2021	Union Public Service			UNKNOWN
+fresh	sarkariresult-latest	NEW	UKPSC RO/ARO Online Form 2021	Uttarakhand Public Service			UNKNOWN
+fresh	sarkariresult-latest	NEW	MPPSC State Engineering Service Online Form 2021	Madhya Pradesh Public Service			UNKNOWN
+fresh	sarkariresult-latest	NEW	CSBC Bihar Police Constable Online Form 2020	CSBC|Central Selection Board of Constables			UNKNOWN
+fresh	sarkariresult-latest	NEW	RSMSSB ECG Technician Online Form 2020	Rajasthan Staff Selection			UNKNOWN
+fresh	sarkariresult-latest	NEW	Rajasthan High Court Chauffeur Online Form 2020	Rajasthan High Court			UNKNOWN
+fresh	sarkariresult-latest	NEW	UPPSC Pre 2020 / ACF/ RFO Online Form	Uttar Pradesh Public Service			UNKNOWN
+fresh	sarkariresult-latest	NEW	Railway ER Apprentice Online Form 2020	Railway			UNKNOWN
+fresh	sarkariresult-latest	NEW	Bihar Urban JE Online Form 2019	?			UNKNOWN
+fresh	sarkariresult-latest	UPDATE	NTA UGC NET Online Correction Form 2019	National Testing	ELIG	CORRECTION_WINDOW	UNKNOWN
+fresh	sarkariresult-latest	NEW	MNNIT Various Non Teaching Post Online Form 2019	MNNIT|Motilal Nehru			UNKNOWN
+fresh	sarkariresult-latest	NEW	Vizag Steel Junior Trainee Online Form 2019	Vizag Steel|Rashtriya Ispat			UNKNOWN
+fresh	sarkariresult-latest	NEW	MP NHM CHO Online Form 2019	National Health Mission, Madhya Pradesh			UNKNOWN
+fresh	sarkariresult-latest	NEW	RRC Group D 103769 Post Online Form 2019	Railway			UNKNOWN
+fresh	sarkariresult-latest	NEW	UPSC NDA I Online Form 2019	Union Public Service			UNKNOWN
+fresh	sarkariresult-latest	NEW	BPSC CDPO Mains Online Form 2018	Bihar Public Service			UNKNOWN
+fresh	sarkariresult-latest	NEW	UPSC IES/ISS DAF Online Form 2018	Union Public Service			UNKNOWN
+fresh	sarkariresult-latest	NEW	Rajasthan 28000 Teacher Gr 3 Online Form 2018	-			UNKNOWN
+fresh	sarkariresult-latest	NEW	MPEZ Various Post Online Form 2018	MPEZ|Poorv Kshetra|East Zone			UNKNOWN
+fresh	sarkariresult-latest	NEW	RPSC TGT 2017 Online Form 2018	Rajasthan Public Service			UNKNOWN
+fresh	sarkariresult-latest	NEW	Army UP Rally Online Form 2018	Army			UNKNOWN
+fresh	sarkariresult-latest	NEW	Indian Airforce X, Y Group Online Form 2018	Air Force			UNKNOWN
+fresh	sarkariresult-latest	UPDATE	UPTET 2017 Online Correction Form	-	ELIG	CORRECTION_WINDOW	UNKNOWN
+fresh	sarkariresult-latest	UPDATE	JEECUP Counseling 2017 Second Round	JEECUP|Joint Entrance Examination Council	ADM	OTHER	NA
+fresh	sarkariresult-latest	NEW	Bank of Baroda BOB PO Online Form 2017	Bank of Baroda			UNKNOWN
+fresh	sarkariresult-latest	NEW	UPSSSC Computer Operator Online Form 2016	Uttar Pradesh Subordinate Services			UNKNOWN
+fresh	sarkariresult-latest	NEW	UKPSC Uttrakhand PCS Pre Online Form 2016	Uttarakhand Public Service			UNKNOWN

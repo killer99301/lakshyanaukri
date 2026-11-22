@@ -27,6 +27,8 @@ const UPDATE = new RegExp([
   String.raw`postponed|rescheduled|admit card|hall ticket|call letter|\bresult|answer key|cut ?off|merit list|exam date|exam city|city intimation`,
   String.raw`corrigendum|addendum|\brevised\b|documents?\s+upload|document verification|correction (?:window|form)|edit form|correction\s*/\s*edit|\bre[\s-]?open(?:ed)?\b`,
   String.raw`score\s*card|\bcancell?ed\b|counsell?ing|choice filling`,
+  // A shortlist or screening status is about candidates who already applied (D1, real pages 21 Nov 2026).
+  String.raw`\bscreening\s+status\b|\bshort[\s-]?listed\s+candidates\b|\bshortlist\b`,
 ].join("|"), "i");
 
 /** Recruitment forms a portal lists without an older recruitment word. */

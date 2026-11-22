@@ -62,6 +62,12 @@ export interface FetchOptions {
   resolve?: Resolver;
   /** Which addresses are refused. Tests use this to reach a local server; nothing else should. */
   isBlocked?: (ip: string) => boolean;
+  /**
+   * Asked before a redirect's destination is requested (discovery's portal reading: robots rules for the exact
+   * destination path, same site only). A reason refuses the destination: it is not requested, and the fetch ends
+   * as refused with that reason. Without it, redirects are followed as before (every hop still checked here).
+   */
+  beforeRedirect?: (to: URL, from: URL) => Promise<string | null>;
 }
 
 const PRIVATE_ERROR = "That address points to a private network and is not read";
@@ -152,6 +158,15 @@ function decoded(answer: Answer): Readable {
   return answer.body;
 }
 
+/** The TLS certificate error code behind a failed request (also when wrapped), or null. */
+export function certificateFault(e: unknown): string | null {
+  for (let x: unknown = e, i = 0; x && i < 4; x = (x as { cause?: unknown }).cause, i++) {
+    const code = (x as { code?: unknown }).code;
+    if (typeof code === "string" && /CERT|SELF_SIGNED|UNABLE_TO_(?:VERIFY|GET_ISSUER)|ALTNAME|LEAF_SIGNATURE/.test(code)) return code;
+  }
+  return null;
+}
+
 export async function fetchSource(raw: string, opts: FetchOptions = {}): Promise<FetchedSource> {
   const resolve = opts.resolve ?? systemResolver;
   const blocked = opts.isBlocked ?? isNonPublicAddress;
@@ -165,12 +180,21 @@ export async function fetchSource(raw: string, opts: FetchOptions = {}): Promise
       res = await requestOnce(checked.url, resolve, blocked, signal);
     } catch (e) {
       if (e instanceof PrivateAddressError) return { ok: false, refused: true, error: PRIVATE_ERROR };
+      const cert = certificateFault(e);
+      // Never read past a certificate that does not verify (D0, 21 Nov 2026): say so, so the admin uses the notice by hand.
+      if (cert) return { ok: false, error: `The site's security certificate could not be verified (${cert}), so it was not read. Open the official notice yourself and upload or paste it.` };
       return { ok: false, error: e instanceof Error && (e.name === "TimeoutError" || e.name === "AbortError") ? "The site took too long to answer" : "The site could not be reached" };
     }
     const location = res.headers.location;
     if (res.status >= 300 && res.status < 400 && location) {
       res.body.resume();
-      current = new URL(location, checked.url).toString();
+      let next: URL;
+      try { next = new URL(location, checked.url); } catch { return { ok: false, refused: true, error: "The site redirected to an address that is not valid" }; }
+      if (opts.beforeRedirect) {
+        const why = await opts.beforeRedirect(next, checked.url);
+        if (why) return { ok: false, refused: true, error: why };
+      }
+      current = next.toString();
       continue;
     }
     if (res.status === 401 || res.status === 403 || res.status === 429) {

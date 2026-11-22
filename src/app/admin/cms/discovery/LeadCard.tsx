@@ -7,21 +7,23 @@ import { useState } from "react";
 import Link from "next/link";
 import type { Lead } from "@/lib/cms/discovery/repository";
 import { C, badge, inputStyle, quietBtn } from "../import/ui";
-import { STATUS_LABEL, attention, checkUpdatesHref, classify, handoffUrls, intakeHref, safeHref, updateType, type Tone } from "./lead-view";
+import { LINK_KIND_LABEL, LINK_ORIGIN_LABEL, STATUS_LABEL, attention, checkUpdatesHref, classify, deadline, handoffUrls, intakeHref, safeHref, updateType, type Tone } from "./lead-view";
+import type { LeadLink } from "@/lib/cms/discovery/links";
 
-export type ReviewAction = "READY_FOR_REVIEW" | "NEEDS_SOURCE" | "NEEDS_CORRECTION" | "DUPLICATE" | "DISMISS" | "REOPEN";
+export type ReviewAction = "READY_FOR_REVIEW" | "NEEDS_SOURCE" | "NEEDS_CORRECTION" | "DUPLICATE" | "DISMISS" | "REOPEN" | "CONFIRM_LINK" | "REJECT_LINK" | "REVIVE_LINK" | "PREPARE";
 const TONE: Record<Tone, string> = { green: C.green, amber: C.amber, red: C.red, muted: C.muted, accent: C.accent };
 const day = (iso: string) => iso.slice(0, 10);
 
 export function LeadCard({ lead, busy, onAction }: {
   lead: Lead; busy?: boolean;
-  onAction: (action: ReviewAction, extra: { reason?: string; note?: string; recruitmentId?: string }) => void;
+  onAction: (action: ReviewAction, extra: { reason?: string; note?: string; recruitmentId?: string; linkId?: string }) => void;
 }) {
   const [asking, setAsking] = useState<null | "DISMISS" | "DUPLICATE">(null);
   const [reason, setReason] = useState("");
   const [note, setNote] = useState("");
   const [job, setJob] = useState("");
   const cls = classify(lead);
+  const due = deadline(lead);
   const linked = lead.match.recruitmentId && lead.match.kind !== "POSSIBLE" ? lead.match.candidates.find((c) => c.id === lead.match.recruitmentId) : null;
   const closed = lead.status === "DISMISSED" || lead.status === "DUPLICATE";
   const act = (a: ReviewAction, extra: { reason?: string; recruitmentId?: string } = {}) => { onAction(a, { ...extra, ...(note.trim() ? { note } : {}) }); setAsking(null); setReason(""); setNote(""); };
@@ -32,11 +34,15 @@ export function LeadCard({ lead, busy, onAction }: {
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
         <span data-lead-class style={badge(TONE[cls.tone])}>{cls.label}</span>
         {lead.kind === "UPDATE" && <span data-lead-update-type style={badge(C.amber)}>{updateType(lead.title)} · found on a portal, not confirmed</span>}
+        {due.state === "LAST_DATE_PASSED" && <span data-lead-deadline="passed" style={badge(C.muted)} title={due.why}>Last date shown has passed ({due.lastDate})</span>}
+        {due.state === "OPEN" && <span data-lead-deadline="open" style={badge(C.green)} title={due.why}>Last date shown: {due.lastDate}</span>}
         <span data-lead-status-badge style={badge(closed ? C.muted : C.accent)}>{STATUS_LABEL[lead.status]}</span>
         <span style={{ fontSize: 14, fontWeight: 600, flex: "1 1 320px", minWidth: 0, overflowWrap: "anywhere" }} data-lead-title>{lead.title}</span>
       </div>
       <div style={{ color: C.muted }}>
-        {lead.organizationId ? <>Organisation: <b style={{ color: C.text }}>{lead.organizationName ?? lead.organizationId}</b></> : <span style={{ color: C.amber }}>Organisation not recognised</span>}
+        {lead.organizationId ? <>Organisation: <b style={{ color: C.text }}>{lead.organizationName ?? lead.organizationId}</b></>
+          : lead.organizationName ? <span data-lead-named-body style={{ color: C.amber }}>Named in the title: <b>{lead.organizationName}</b> (not an organisation in the CMS)</span>
+          : <span style={{ color: C.amber }}>Organisation not recognised</span>}
         {lead.notificationNumber ? <> · Notice <b style={{ color: C.text }}>{lead.notificationNumber}</b></> : null}
         {` · first seen ${day(lead.firstSeenAt)} · last seen ${day(lead.lastSeenAt)} · seen in ${lead.seenRuns} run${lead.seenRuns === 1 ? "" : "s"}`}
       </div>
@@ -75,6 +81,8 @@ export function LeadCard({ lead, busy, onAction }: {
       {lead.kind === "UPDATE" && !linked && lead.match.kind !== "POSSIBLE" && (
         <div data-lead-unmatched style={{ color: C.amber }}>No CMS job was matched to this update. It stays listed here; when you know which job it is about, open that job and use Smart intake into it.</div>
       )}
+      <LeadLinks lead={lead} busy={busy} onAction={onAction} />
+      <LeadPreparation lead={lead} busy={busy} onAction={onAction} />
       <ul data-lead-attention style={{ margin: 0, paddingLeft: 18, color: C.amber }}>
         {attention(lead).map((a) => <li key={a}>{a}</li>)}
       </ul>
@@ -113,6 +121,83 @@ export function LeadCard({ lead, busy, onAction }: {
         </div>
       )}
       {lead.notes && <details><summary style={{ color: C.muted, cursor: "pointer" }}>Notes and earlier statuses</summary><pre data-lead-notes style={{ whiteSpace: "pre-wrap", color: C.muted, margin: 0, fontFamily: "inherit" }}>{lead.notes}</pre></details>}
+    </div>
+  );
+}
+
+/**
+ * D2: what became of the lead. Confirmed outcome first; proposals to confirm or reject (a reason is required);
+ * rejected and superseded links folded away, each can be revived. Shown only where lead links run.
+ */
+function LeadLinks({ lead, busy, onAction }: { lead: Lead; busy?: boolean; onAction: (a: ReviewAction, x: { reason?: string; linkId?: string }) => void }) {
+  const [rejecting, setRejecting] = useState<string | null>(null);
+  const [why, setWhy] = useState("");
+  if (lead.linkage === "UNAVAILABLE") {
+    return <div data-lead-links="UNAVAILABLE" style={{ color: C.amber }}>Lead links are unavailable here (their table is not as expected): a save from this lead is refused until you choose to save without recording it.</div>;
+  }
+  const links = lead.links ?? [];
+  if (lead.linkage !== "READY" || links.length === 0) return null;
+  const open = links.filter((l) => l.state === "CONFIRMED" || l.state === "PROPOSED");
+  const closed = links.filter((l) => l.state === "REJECTED" || l.state === "SUPERSEDED");
+  const job = (l: LeadLink) => <Link href={`/admin/cms/${l.recruitmentId}`} style={{ color: C.accent }}>{l.recruitmentTitle || l.recruitmentId}</Link>;
+  return (
+    <div data-lead-links="READY" style={{ display: "grid", gap: 4 }}>
+      {open.map((l) => (
+        <div key={l.id} data-lead-link={l.state} style={{ color: l.state === "CONFIRMED" ? C.green : C.amber }}>
+          {l.state === "CONFIRMED" ? "Outcome" : "Proposed, not confirmed"}: {LINK_KIND_LABEL[l.kind]} — {job(l)} <span style={{ color: C.muted }}>({LINK_ORIGIN_LABEL[l.origin]})</span>{" "}
+          {l.state === "PROPOSED" && <button disabled={busy} data-link-confirm={l.id} onClick={() => onAction("CONFIRM_LINK", { linkId: l.id })} style={quietBtn}>Confirm</button>}{" "}
+          <button disabled={busy} data-link-reject={l.id} onClick={() => { setRejecting(l.id); setWhy(""); }} style={{ ...quietBtn, color: C.red, borderColor: `${C.red}66` }}>Wrong link…</button>
+          {rejecting === l.id && (
+            <span style={{ display: "inline-flex", gap: 6, marginLeft: 6 }}>
+              <input aria-label="Why the link is wrong" value={why} onChange={(e) => setWhy(e.target.value)} maxLength={500} placeholder="Why it is wrong" style={inputStyle} />
+              <button disabled={busy || why.trim().length < 3} onClick={() => { onAction("REJECT_LINK", { linkId: l.id, reason: why.trim() }); setRejecting(null); }} style={quietBtn}>Reject</button>
+            </span>
+          )}
+        </div>
+      ))}
+      {closed.length > 0 && (
+        <details data-lead-links-closed><summary style={{ color: C.muted, cursor: "pointer" }}>{closed.length} rejected or superseded link{closed.length === 1 ? "" : "s"} (never proposed again)</summary>
+          {closed.map((l) => (
+            <div key={l.id} data-lead-link={l.state} style={{ color: C.muted, paddingLeft: 10 }}>
+              {l.state === "REJECTED" ? "Rejected" : "Superseded"}: {LINK_KIND_LABEL[l.kind]} — {job(l)}{" "}
+              <button disabled={busy} data-link-revive={l.id} onClick={() => onAction("REVIVE_LINK", { linkId: l.id })} style={quietBtn}>Revive as a proposal</button>
+            </div>
+          ))}
+        </details>
+      )}
+    </div>
+  );
+}
+
+/**
+ * D3: the lead's automatic preparation. A ready one opens in Smart intake for the admin's review (every value Pending,
+ * research until the official notice is checked); a failed or skipped one says why; otherwise Prepare, when it
+ * qualifies. Shown only where automatic preparation runs.
+ */
+function LeadPreparation({ lead, busy, onAction }: { lead: Lead; busy?: boolean; onAction: (a: ReviewAction, x: Record<string, never>) => void }) {
+  if (!lead.prepare || lead.prepare === "OFF") return null;
+  if (lead.prepare === "UNAVAILABLE") return <div data-lead-prepare="UNAVAILABLE" style={{ color: C.amber }}>Automatic preparation is unavailable on this site (its table or lead links are not as expected).</div>;
+  const p = lead.preparation;
+  if (p?.state === "READY" && p.importId) {
+    return (
+      <div data-lead-prepare="READY" style={{ color: C.green }}>
+        Prepared import ready (made {p.createdAt.slice(0, 10)}{p.scheduled ? " by the scheduled daily run, not by you pressing Prepare" : ""}, {p.aiRequests} AI request{p.aiRequests === 1 ? "" : "s"}): prepared automatically — research until you check the official notice.{" "}
+        {p.scheduled && <span data-lead-prepare-scheduled style={{ color: C.muted }}>[SCHEDULE] </span>}
+        <Link href={`/admin/cms/import?${new URLSearchParams({ lead: lead.id, prepared: p.importId }).toString()}`} data-open-prepared style={{ color: C.accent }}>Review it in Smart intake →</Link>
+      </div>
+    );
+  }
+  if (p?.state === "PREPARING") return <div data-lead-prepare="PREPARING" style={{ color: C.amber }}>Being prepared…</div>;
+  const last = p && (p.state === "FAILED" || p.state === "EXPIRED" || p.state === "DISCARDED")
+    ? <span data-lead-prepare-last={p.state} style={{ color: C.muted }}>{p.state === "FAILED" ? `Last preparation failed: ${p.reason ?? p.reasonCode}` : p.state === "EXPIRED" ? "Its prepared import expired (older than 7 days)." : "You discarded its prepared import."} </span>
+    : null;
+  const ok = lead.preparable?.ok;
+  return (
+    <div data-lead-prepare={ok ? "CAN" : "CANNOT"} style={{ color: C.muted }}>
+      {last}
+      {ok
+        ? <button data-prepare={lead.id} disabled={busy} onClick={() => onAction("PREPARE", {})} style={quietBtn}>Prepare an import automatically</button>
+        : lead.preparable && !lead.preparable.ok ? <span data-lead-prepare-why={lead.preparable.code}>{lead.preparable.why}</span> : null}
     </div>
   );
 }

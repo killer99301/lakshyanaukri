@@ -16,6 +16,21 @@ import { CRITICAL_FIELDS, decisionRevisionPath, decisionRevisionPaths, revisionP
 import type { OriginRole } from "@/lib/cms/importer/trusted-domains";
 import { computeRecordRevision } from "@/lib/cms/record-ops";
 import { validateRecord } from "@/lib/cms/validation";
+import { applyLinkStatements, type LinkKind } from "@/lib/cms/discovery/links";
+
+/**
+ * D2: the lead a save records (its outcome, in the save's own transaction), or the admin's explicit choice to save
+ * without it (recorded on the job as an audit event, in the same transaction).
+ */
+export type LeadLinkSpec = { link: { leadId: string; kind: LinkKind } } | { skip: { leadId: string; why: string; reason: string } };
+function leadLinkQueries(spec: LeadLinkSpec | undefined, importId: string, adminId: string) {
+  if (!spec) return [];
+  if ("link" in spec) return applyLinkStatements({ importId, leadId: spec.link.leadId, kind: spec.link.kind, adminId });
+  return [sql`
+    INSERT INTO recruitment_audit_events (recruitment_id, admin_id, event_type, metadata)
+    SELECT recruitment_id, ${adminId}::uuid, 'LEAD_LINK_SKIPPED', ${JSON.stringify({ importId, leadId: spec.skip.leadId, why: spec.skip.why, reason: spec.skip.reason })}::jsonb
+    FROM recruitment_imports WHERE import_id = ${importId}::uuid AND recruitment_id IS NOT NULL`];
+}
 
 const parse = <T>(v: unknown): T => (typeof v === "string" ? JSON.parse(v) : v) as T;
 
@@ -160,6 +175,9 @@ const APPLY_MESSAGES: Record<string, string> = {
   UNKNOWN_ITEM: "A ticked item is not part of this preview.",
   ITEM_VALUE_MISMATCH: "A value to be saved does not match the preview. Nothing was saved.",
   NOTHING_SELECTED: "Tick at least one item to apply.",
+  // D2: checked before the save, so these are races (the lead or its link changed during the save).
+  LEAD_LINK_FAILED: "The lead this import came from changed during the save (deleted, or its kind no longer fits), so nothing was saved. Look at the lead and save again.",
+  uq_lead_links_confirmed: "Another outcome of the lead this import came from was confirmed at the same time, so nothing was saved. Look at the lead and save again.",
 };
 
 // ─── The job's editing state, inside the save's own transaction ─────
@@ -252,14 +270,20 @@ export async function applyImport(input: {
   payload: { record: Record<string, unknown>; revisions: unknown[]; claims: unknown[]; supersessions: unknown[] };
   /** An existing job's editing state, settled in the same transaction; omitted for a new job. */
   editing?: EditingStep;
+  /** D2: the lead's outcome (or the admin's choice to save without it), written after the apply in the same transaction. */
+  leadLink?: LeadLinkSpec;
+  /** D3: further statements of the same transaction (a prepared import marked used). */
+  extra?: Array<ReturnType<typeof sql>>;
 }): Promise<{ recruitmentId: string; replayed: boolean }> {
   try {
     const apply = sql`
       SELECT public.cms_apply_import(${input.importId}::uuid, ${input.adminId}::uuid, ${input.selected}::text[],
                                      ${input.override ? JSON.stringify(input.override) : null}::jsonb,
                                      ${JSON.stringify(input.payload)}::jsonb) AS result`;
-    const rows = input.editing
-      ? ((await sql.transaction([editingStepQuery(input.editing, input.adminId), apply]))[1] as unknown as Array<{ result: unknown }>)
+    const after = [...leadLinkQueries(input.leadLink, input.importId, input.adminId), ...(input.extra ?? [])];
+    const before = input.editing ? [editingStepQuery(input.editing, input.adminId)] : [];
+    const rows = before.length || after.length
+      ? ((await sql.transaction([...before, apply, ...after]))[before.length] as unknown as Array<{ result: unknown }>)
       : await apply;
     const result = parse<{ recruitmentId: string; replayed?: boolean }>(rows[0].result);
     return { recruitmentId: result.recruitmentId, replayed: result.replayed === true };
@@ -305,6 +329,10 @@ export async function applyImportWithAnnouncements(input: {
   announcements: AnnouncementSave;
   /** The job's editing state, settled first in the same transaction (a live job is opened for editing here). */
   editing?: EditingStep;
+  /** D2: the lead's outcome (or the admin's choice to save without it), last in the same transaction. */
+  leadLink?: LeadLinkSpec;
+  /** D3: further statements of the same transaction (a prepared import marked used). */
+  extra?: Array<ReturnType<typeof sql>>;
 }): Promise<{ recruitmentId: string; replayed: boolean }> {
   const a = input.announcements;
   const revisionId = randomUUID();
@@ -344,6 +372,7 @@ export async function applyImportWithAnnouncements(input: {
       FROM u RETURNING 1)
     SELECT CASE WHEN (SELECT count(*) FROM u) = 1 AND (SELECT count(*) FROM r) = 1 AND (SELECT count(*) FROM e) = 1 THEN 'ok'
                 ELSE ('ANNOUNCEMENTS_STALE ' || (SELECT count(*) FROM u))::int::text END AS ok`);
+  queries.push(...leadLinkQueries(input.leadLink, input.importId, input.adminId), ...(input.extra ?? []));
   try {
     const results = await sql.transaction(queries);
     if (input.fieldSelected) {
