@@ -13,7 +13,7 @@
 
 export const runtime = "nodejs";
 // Conservative: an invocation works for at most 45 s (D4_LIMITS.budgetMs), within any plan's limit.
-export const maxDuration = 60;
+export const maxDuration = 120; // a paced preparation (C3) takes up to about a minute
 
 import { NextResponse, after } from "next/server";
 import type { NextRequest } from "next/server";

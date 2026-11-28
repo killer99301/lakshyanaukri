@@ -23,7 +23,8 @@ const LEVEL: Record<AttentionLevel, { label: string; color: string }> = {
   CHECK: { label: "Check", color: C.muted },
 };
 
-interface AiUsage { cap: number; today: { total: number; failed: number; refused: number; byFeature: Record<string, number> }; lastSevenDays: number; labels: Record<string, string> }
+interface AiSetupView { model: string | null; modelUsed: string; searchModel: string | null; keySet: boolean; keyEnds: string | null; keyLength: number }
+interface AiUsage { cap: number; today: { total: number; failed: number; refused: number; byFeature: Record<string, number> }; lastSevenDays: number; labels: Record<string, string>; setup?: AiSetupView }
 interface Loaded { jobs: JobAttention[]; liveCount: number; telegramReady: boolean; ai: AiUsage | null; problem: string | null }
 
 async function fetchAttention(): Promise<Loaded> {
@@ -121,6 +122,17 @@ export function AttentionPanel() {
           {data.ai.today.failed > 0 ? ` · ${data.ai.today.failed} failed` : ""}
           {data.ai.today.refused > 0 ? ` · ${data.ai.today.refused} stopped by the daily limit` : ""}
           {` · last 7 days: ${data.ai.lastSevenDays}`}
+          {data.ai.setup && (
+            <div data-ai-setup>
+              AI set-up (only you see this): model <b style={{ color: data.ai.setup.model ? C.text : C.red }}>{data.ai.setup.modelUsed}</b>
+              {data.ai.setup.model ? "" : " (GEMINI_MODEL is not set: this is the code's fallback)"}
+              {data.ai.setup.searchModel ? ` · search model ${data.ai.setup.searchModel}` : ""}
+              {" · key "}{data.ai.setup.keySet
+                ? <b style={{ color: C.text }}>{data.ai.setup.keyEnds ? `…${data.ai.setup.keyEnds}` : "set"} ({data.ai.setup.keyLength} characters)</b>
+                : <b style={{ color: C.red }}>not set</b>}
+              {" — compare with the key's ending on Google AI Studio's API keys page."}
+            </div>
+          )}
         </div>
       )}
     </section>

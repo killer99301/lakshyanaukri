@@ -12,7 +12,7 @@
 
 export const runtime = "nodejs";
 // D3: a Prepare reads one lead's sources with Smart intake, within the function's time.
-export const maxDuration = 60;
+export const maxDuration = 120; // a paced preparation (C3) takes up to about a minute
 
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";

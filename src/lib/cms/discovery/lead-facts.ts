@@ -102,16 +102,24 @@ export function nonRecruitment(title: string): NonRecruitment | null {
 
 // ── Last date ──
 export type Deadline = "OPEN" | "LAST_DATE_PASSED" | "UNKNOWN" | "NOT_APPLICABLE";
-export interface DeadlineFact { state: Deadline; lastDate?: string; why: string }
+export interface DeadlineFact { state: Deadline; lastDate?: string; why: string; /** The day (India) of the portal check the date comes from. */ asOf?: string }
 
 /**
  * A lead's deadline from its own title and its sources' own row dates (C2). A source whose link stood for several
  * rows that disagree or do not all print a date lends nothing, not even the date in the title first seen for it,
  * which may be another announcement's (borrowing fix, 22 Nov 2026). The lead's own title is its own row's.
+ * The latest scan is authoritative (28 Nov 2026): titles are refreshed on every sighting, a row that no longer prints
+ * a date gives none (the old one is history only), and only sources the latest portal check listed are used. A lead
+ * no portal lists any more gives no date at all.
  */
-export function leadDeadline(lead: { kind: "NEW" | "UPDATE"; title: string; sources: Array<{ titleSeen: string; rowLastDate?: string | null; rowDateConflict?: string[]; rowDateAmbiguous?: string[] }> }, today?: string): DeadlineFact {
-  const lends = lead.sources.filter((s) => !s.rowDateConflict && !s.rowDateAmbiguous);
-  return deadlineOf(lead.kind, [lead.title, ...lends.map((s) => s.titleSeen)], today, lends.map((s) => s.rowLastDate));
+export function leadDeadline(lead: { kind: "NEW" | "UPDATE"; title: string; sources: Array<{ titleSeen: string; rowLastDate?: string | null; rowDateConflict?: string[]; rowDateAmbiguous?: string[]; current?: boolean; lastSeenAt?: string }> }, today?: string): DeadlineFact {
+  const current = lead.sources.filter((s) => s.current !== false);
+  if (lead.sources.length > 0 && current.length === 0) return { state: "UNKNOWN", why: "no portal listed it at the latest check, so no last date is used" };
+  const lends = current.filter((s) => !s.rowDateConflict && !s.rowDateAmbiguous);
+  const fact = deadlineOf(lead.kind, [lead.title, ...lends.map((s) => s.titleSeen)], today, lends.map((s) => s.rowLastDate));
+  const seen = current.map((s) => s.lastSeenAt).filter((t): t is string => !!t).sort();
+  const asOf = seen.length ? todayInIndia(Date.parse(seen[seen.length - 1])) : undefined;
+  return asOf && fact.lastDate ? { ...fact, asOf } : fact;
 }
 
 /** Update kinds whose row's "Last Date" is the window the update is about. */

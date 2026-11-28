@@ -18,6 +18,8 @@ import { buildAttentionDigest, buildAttentionList, todayInIndia } from "@/lib/cm
 import { adminChatConfigured, sendToAdmin } from "@/lib/telegram";
 import { siteConfig } from "@/config/site";
 import { AI_FEATURE_LABELS, readAiUsage, resolveDailyCap, type AiFeature } from "@/lib/ai-usage";
+import { aiSetup } from "@/lib/ai-setup";
+import { isPublisher } from "@/lib/cms/publication-policy";
 
 export async function GET(request: NextRequest): Promise<NextResponse> {
   const auth = await requireAdmin(request);
@@ -37,6 +39,8 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
         today: usage[0],
         lastSevenDays: usage.reduce((n, d) => n + d.total, 0),
         labels: AI_FEATURE_LABELS satisfies Record<AiFeature, string>,
+        // C4: the model and the key's last four characters, for the owner only (never the key; no request is sent).
+        ...(isPublisher(auth.adminId) ? { setup: aiSetup() } : {}),
       },
     });
   } catch (err) {

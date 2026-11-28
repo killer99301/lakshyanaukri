@@ -111,6 +111,11 @@ export const ROW_LAST_DATE = "last-date:";
 export const ROW_LAST_DATE_CONFLICT = "last-date-conflict:";
 /** Rows of one link some of which printed no last date of their own: "last-date-ambiguous:YYYY-MM-DD,…" (none is taken). */
 export const ROW_LAST_DATE_AMBIGUOUS = "last-date-ambiguous:";
+/**
+ * The latest scan printed no last date for a row that is stored already: "last-date-none:[YYYY-MM-DD]", with the
+ * date shown before, if any, kept as history only (28 Nov 2026: the latest scan is authoritative).
+ */
+export const ROW_LAST_DATE_NONE = "last-date-none:";
 
 const fingerprint = (d: RawDiscovery) => d.sourceUrlFingerprint || createHash("sha256").update(d.href).digest("hex").slice(0, 24);
 
@@ -155,7 +160,7 @@ async function saveLead(c: DiscoveryCluster, kind: "NEW" | "UPDATE", jobs: CmsJo
     status = String(found[0].status);
     // Seen again: the match is worked out again; the admin's status, reason and notes are left alone.
     await sql`
-      UPDATE discovery_leads SET last_seen_at = ${now}, seen_runs = seen_runs + 1,
+      UPDATE discovery_leads SET last_seen_at = ${now}, seen_runs = seen_runs + 1, title = ${p.title.slice(0, 500)},
         organization_id = coalesce(organization_id, ${org}), organization_name = coalesce(organization_name, ${orgName}),
         notification_number = coalesce(notification_number, ${notice}),
         match_kind = ${match.kind}, match_recruitment_id = ${match.recruitmentId}, match_reason = ${match.reason},
@@ -195,7 +200,6 @@ async function saveLead(c: DiscoveryCluster, kind: "NEW" | "UPDATE", jobs: CmsJo
   };
   for (const h of hits) {
     const v = verdict(fingerprint(h));
-    const conflict = v.kind === "CONFLICT" || v.kind === "AMBIGUOUS";
     // A conflict or an ambiguity is stored as such, with the dates (said in the inbox, never resolved).
     const rowDate = v.kind === "CONFLICT" ? `${ROW_LAST_DATE_CONFLICT}${v.dates.join(",")}`
       : v.kind === "AMBIGUOUS" ? `${ROW_LAST_DATE_AMBIGUOUS}${v.dates.join(",")}`
@@ -206,7 +210,11 @@ async function saveLead(c: DiscoveryCluster, kind: "NEW" | "UPDATE", jobs: CmsJo
       VALUES (${id}, ${h.sourceId}, ${h.sourceName}, ${h.sourceTier}, ${h.sourceUrl}, ${h.href}, ${fingerprint(h)}, ${h.pdfUrl ?? null},
         ${h.title.slice(0, 500)}, ${rowDate}, ${officialHost(hostOf(h.pdfUrl ?? h.href))}, ${now}, ${now})
       ON CONFLICT (lead_id, item_fingerprint) DO UPDATE SET last_seen_at = EXCLUDED.last_seen_at, seen_runs = discovery_lead_sources.seen_runs + 1,
-        nearby_date = CASE WHEN ${conflict} THEN EXCLUDED.nearby_date ELSE COALESCE(EXCLUDED.nearby_date, discovery_lead_sources.nearby_date) END
+        title_seen = EXCLUDED.title_seen,
+        -- The latest scan is authoritative (28 Nov 2026): what the row prints now replaces what was stored; a row that
+        -- prints no date now gives none, and keeps the date shown before only as history.
+        nearby_date = CASE WHEN EXCLUDED.nearby_date IS NOT NULL THEN EXCLUDED.nearby_date
+          ELSE ${ROW_LAST_DATE_NONE}::text || COALESCE(substring(discovery_lead_sources.nearby_date from '^last-date(?:-none)?:([0-9]{4}-[0-9]{2}-[0-9]{2})$'), '') END
       RETURNING (xmax = 0) AS inserted`;
     if (r[0]?.inserted) sourcesAdded++;
   }

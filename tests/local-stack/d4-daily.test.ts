@@ -113,9 +113,10 @@ const page = (title: string) => `<html><body><h1>${title}</h1><p>${LAST}</p><p>$
   let ack = true;
   const handoff = async (h: { day: string; token: string }) => { if (!ack) return false; queue.push(h); return true; };
   const TERMS = { "portal.example": { reviewedOn: "test", note: "test fixture only" } };
+  (await import("@/lib/cms/discovery/fetch-policy")).useReviewedPortals(TERMS); // the fixture portal stands as permitted (C1)
   const deps = (over: Record<string, unknown> = {}) => ({
     store, now, handoff, sendDigest, adminUrl: "https://lakshyanaukri.in",
-    prepare: { fetchSourceFn, aiFetch, apiKey: "test-key", sleep: async () => {}, gapMs: 0, portalTerms: TERMS, now }, ...over,
+    prepare: { fetchSourceFn, aiFetch, apiKey: "test-key", sleep: async () => {}, gapMs: 0, portalTerms: TERMS, pace: false, now }, ...over,
   }) as never;
   const run = (trigger: "cron" | "continue" | "resume", over: Record<string, unknown> = {}) => d4.runDay({ trigger, deps: deps(over) });
   const drain = async (over: Record<string, unknown> = {}) => { let n = 0; while (queue.length && n++ < 25) { queue.shift(); await run("continue", over); } };
@@ -377,7 +378,7 @@ const page = (title: string) => `<html><body><h1>${title}</h1><p>${LAST}</p><p>$
     return aiFetch(u as never, init);
   }) as unknown as typeof fetch;
   sent.length = 0;
-  const l6 = await run("cron", { prepare: { fetchSourceFn, aiFetch: stealingAi, apiKey: "test-key", sleep: async () => {}, gapMs: 0, portalTerms: TERMS, now } });
+  const l6 = await run("cron", { prepare: { fetchSourceFn, aiFetch: stealingAi, apiKey: "test-key", sleep: async () => {}, gapMs: 0, portalTerms: TERMS, pace: false, now } });
   const runL = (await d4.loadRun(store, indiaDay()))!;
   check("L6 in a real run: a worker that lost its lease mid-run stops, and leaves the newer worker's lease in place",
     stolen && /lost its turn/.test(runL.notes.join()) && (await store.get(`d4:lease:${indiaDay()}`)) === "token-B" && sent.length === 0, { l6: l6.state, notes: runL.notes, lease: await store.get(`d4:lease:${indiaDay()}`) });

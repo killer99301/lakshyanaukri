@@ -27,8 +27,8 @@ import { handoffUrls } from "@/app/admin/cms/discovery/lead-view";
 import { handoffJob } from "@/app/admin/cms/import/handoff";
 import { PREPARE_LIMITS, eligibility, estimateRequests, officialNoticeLinks, priorityOrder, NOT_ELIGIBLE_LABEL, type NotEligible } from "@/lib/cms/discovery/prepare-rules";
 import { openBudget, releaseLead, reserveSend, reserveLead, budgetToday, type Budget } from "@/lib/cms/discovery/prepare-budget";
-import { withStrictAiReservation, type AiFeature, type Reservation } from "@/lib/ai-usage";
-import { policyFetcher, type FetchRecord, type PolicyDeps } from "@/lib/cms/discovery/fetch-policy";
+import { paceAutomaticSend, withStrictAiReservation, type AiFeature, type Reservation } from "@/lib/ai-usage";
+import { mayFetchHost, policyFetcher, reviewedPortals, type FetchRecord, type PolicyDeps } from "@/lib/cms/discovery/fetch-policy";
 import { prepareState } from "@/lib/cms/discovery/prepare-state";
 import { importerEnabled } from "@/lib/cms/importer/switch";
 import { preparationsForLeads, recoverPreparations } from "@/lib/cms/discovery/preparations-read";
@@ -50,6 +50,8 @@ export interface PrepareDeps extends PolicyDeps {
   now?: () => number;
   /** Tests: a failure injected after the claim, as a crash would be. */
   crashAfterClaim?: boolean;
+  /** The per-minute pace for every AI request a preparation sends (C3); false only in tests that do not test it. */
+  pace?: false | { gapMs?: number; maxWaitMs?: number; sleep?: (ms: number) => Promise<void> };
 }
 
 const ev = (by: string | null, to: string, reason: string, extra: Record<string, unknown> = {}) =>
@@ -81,8 +83,10 @@ export async function prepareLead(o: { leadId: string; adminId: string; manual: 
   if (!lead) throw new PrepareError("Lead not found", 404);
   const today = todayInIndia(deps.now?.() ?? Date.now());
   const preps = await preparationsForLeads([lead.id]);
-  const urls = handoffUrls(lead);
-  const el = eligibility(lead, { today, preparations: preps, manual: o.manual, sourceCount: urls.length });
+  // C1: only addresses preparation may fetch at all are tried (an official host, or a portal whose terms permit it).
+  const all = handoffUrls(lead);
+  const urls = all.filter((u) => mayFetchHost(u, deps.portalTerms ?? reviewedPortals()));
+  const el = eligibility(lead, { today, preparations: preps, manual: o.manual, sourceCount: all.length, fetchableCount: urls.length });
   if (!el.ok) return { state: "SKIPPED", code: el.code, why: el.why };
 
   const opened = openBudget(env, new Date(deps.now?.() ?? Date.now()));
@@ -176,6 +180,11 @@ export async function prepareLead(o: { leadId: string; adminId: string; manual: 
     let stopAll = false;
     const guard = sendGuard(deps.aiFetch ?? ((input: RequestInfo | URL, init?: RequestInit) => globalThis.fetch(input, init)));
     const reserver = async (feature: AiFeature): Promise<Reservation> => {
+      // C3: the per-minute pace first (shared by every instance; fails closed), then the day's budget.
+      if (deps.pace !== false) {
+        const paced = await paceAutomaticSend(deps.pace ?? {});
+        if (!paced.ok) { refusals.push(paced.why); stopAll = true; return { allowed: false, usedToday: 0, cap: budget.cap }; }
+      }
       const r = await reserveSend(budget, preparationId, feature);
       if (!r.ok) { refusals.push(r.why); if (r.code !== "LEAD_LIMIT") stopAll = true; return { allowed: false, usedToday: 0, cap: budget.cap }; }
       guard.reserved();
@@ -239,7 +248,10 @@ export async function nextToPrepare(n: number, deps: { now?: () => number } = {}
   const today = todayInIndia(deps.now?.() ?? Date.now());
   const leads = (await listLeads()).filter((l) => l.status !== "DISMISSED" && l.status !== "DUPLICATE");
   const preps = await preparationsForLeads(leads.map((l) => l.id));
-  const ok = leads.filter((l) => eligibility(l, { today, preparations: preps.filter((p) => p.leadId === l.id), manual: false, sourceCount: handoffUrls(l).length }).ok);
+  const ok = leads.filter((l) => {
+    const all = handoffUrls(l);
+    return eligibility(l, { today, preparations: preps.filter((p) => p.leadId === l.id), manual: false, sourceCount: all.length, fetchableCount: all.filter((u) => mayFetchHost(u)).length }).ok;
+  });
   return priorityOrder(ok, today).slice(0, Math.max(0, Math.min(n, PREPARE_LIMITS.batch))).map((l) => ({ id: l.id, title: l.title }));
 }
 

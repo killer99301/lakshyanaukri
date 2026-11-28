@@ -38,9 +38,11 @@ export const D4_LIMITS = {
   preparePerDay: 5,          // owner decision 3 (within D3's 15)
   invocationsPerDay: 20,
   windowMinutes: 120,
-  budgetMs: 45_000,          // per invocation: well inside a 60 s function, whatever the plan allows
+  budgetMs: 45_000,          // per invocation: the time in which steps may start (the step route allows 120 s)
   collectNeedsMs: 40_000,
-  prepareNeedsMs: 30_000,
+  // A paced preparation (C3, 28 Nov 2026: automatic AI requests at least 6 s apart) takes up to about a minute, so a
+  // PREPARE step starts only at the start of an invocation, and runs alone in it.
+  prepareNeedsMs: 45_000,
   leaseSeconds: 120,         // longer than one invocation can run, so a live one is never overtaken
   ackTimeoutMs: 8_000,
   ackTries: 2,

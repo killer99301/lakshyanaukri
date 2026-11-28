@@ -34,8 +34,8 @@ export function LeadCard({ lead, busy, onAction }: {
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
         <span data-lead-class style={badge(TONE[cls.tone])}>{cls.label}</span>
         {lead.kind === "UPDATE" && <span data-lead-update-type style={badge(C.amber)}>{updateType(lead.title)} · found on a portal, not confirmed</span>}
-        {due.state === "LAST_DATE_PASSED" && <span data-lead-deadline="passed" style={badge(C.muted)} title={due.why}>Last date shown has passed ({due.lastDate})</span>}
-        {due.state === "OPEN" && <span data-lead-deadline="open" style={badge(C.green)} title={due.why}>Last date shown: {due.lastDate}</span>}
+        {due.state === "LAST_DATE_PASSED" && <span data-lead-deadline="passed" style={badge(C.muted)} title={due.why}>Last date shown has passed ({due.lastDate}){due.asOf ? ` · as of the ${due.asOf} portal check` : ""}</span>}
+        {due.state === "OPEN" && <span data-lead-deadline="open" style={badge(C.green)} title={due.why}>Last date shown: {due.lastDate}{due.asOf ? ` · as of the ${due.asOf} portal check` : ""}</span>}
         <span data-lead-status-badge style={badge(closed ? C.muted : C.accent)}>{STATUS_LABEL[lead.status]}</span>
         <span style={{ fontSize: 14, fontWeight: 600, flex: "1 1 320px", minWidth: 0, overflowWrap: "anywhere" }} data-lead-title>{lead.title}</span>
       </div>
@@ -58,6 +58,8 @@ export function LeadCard({ lead, busy, onAction }: {
               {s.sourceName} {s.official ? <span style={{ color: C.green }}>(official site)</span> : <span style={{ color: C.muted }}>(portal: research)</span>} —{" "}
               {href ? <a href={href} target="_blank" rel="noopener noreferrer nofollow" style={{ color: C.accent }}>{s.titleSeen}</a> : <span data-unsafe-link>{s.titleSeen} (link not shown: {s.itemUrl})</span>}
               {s.nearbyDate ? ` · ${s.nearbyDate}` : ""}
+              {s.previousRowDate ? <span data-lead-source-previous style={{ color: C.muted }}>{` · no date now (previously shown ${s.previousRowDate})`}</span> : null}
+              {s.current === false ? <span data-lead-source-gone style={{ color: C.muted }}> · not listed at its portal&apos;s latest check</span> : null}
             </div>
           );
         })}

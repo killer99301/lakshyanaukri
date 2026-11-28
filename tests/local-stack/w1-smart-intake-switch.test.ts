@@ -65,7 +65,8 @@ const page = (title: string) => `<html><body><h1>${title}</h1><p>${LAST}</p><p>$
     return answer(out);
   }) as unknown as typeof fetch;
   const TERMS = { "portal.example": { reviewedOn: "test", note: "test fixture only" } };
-  const pdeps = { fetchSourceFn, aiFetch, apiKey: "test-key", sleep: async () => {}, gapMs: 0, portalTerms: TERMS } as never;
+  (await import("@/lib/cms/discovery/fetch-policy")).useReviewedPortals(TERMS);
+  const pdeps = { fetchSourceFn, aiFetch, apiKey: "test-key", sleep: async () => {}, gapMs: 0, portalTerms: TERMS, pace: false } as never;
 
   let n = 0;
   const lead = async (title: string) => {

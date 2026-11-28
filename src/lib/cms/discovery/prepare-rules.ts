@@ -34,7 +34,8 @@ export interface PreparationLite { state: PreparationState; day: string; reasonC
 
 export type NotEligible =
   | "NOT_NEW" | "STATUS" | "NOT_A_RECRUITMENT" | "LAST_DATE_PASSED" | "NEEDS_ORGANISATION" | "ALREADY_A_JOB"
-  | "OUTCOME_CONFIRMED" | "ACTIVE" | "FAILED_TODAY" | "DISCARDED" | "NO_CONFIRMED_JOB" | "NO_SOURCES";
+  | "OUTCOME_CONFIRMED" | "ACTIVE" | "FAILED_TODAY" | "DISCARDED" | "NO_CONFIRMED_JOB" | "NO_SOURCES"
+  | "NO_FETCHABLE_SOURCE" | "NOT_CURRENT";
 export const NOT_ELIGIBLE_LABEL: Record<NotEligible, string> = {
   NOT_NEW: "Not prepared: only new jobs and confirmed updates are prepared",
   STATUS: "Not prepared: the lead is dismissed or a duplicate",
@@ -48,6 +49,8 @@ export const NOT_ELIGIBLE_LABEL: Record<NotEligible, string> = {
   DISCARDED: "You discarded its prepared import: prepare it again only by hand",
   NO_CONFIRMED_JOB: "An update is prepared only into the job its confirmed link names",
   NO_SOURCES: "Not prepared: the lead has no web address to read",
+  NO_FETCHABLE_SOURCE: "Not prepared automatically: its only addresses are portal pages, which are not read automatically (their published terms do not permit it). Open it in Smart intake with the official notice",
+  NOT_CURRENT: "Not prepared automatically: no portal listed it at the latest check",
 };
 
 export type Eligibility =
@@ -58,18 +61,23 @@ const no = (code: NotEligible): Eligibility => ({ ok: false, code, why: NOT_ELIG
 
 /**
  * Whether a lead may be prepared now. `manual` is the admin pressing Prepare on this lead; a batch ("Prepare the next
- * N") also skips leads whose prepared import the admin discarded.
+ * N") also skips leads whose prepared import the admin discarded, and leads no portal listed at its latest check.
+ * `fetchableCount` (C1, 28 Nov 2026): how many of its addresses preparation may fetch at all (an official host, or a
+ * portal whose terms permit it); a lead with none is not prepared, so it uses none of the day's budget.
  */
-export function eligibility(lead: Lead, ctx: { today: string; preparations: PreparationLite[]; manual: boolean; sourceCount: number }): Eligibility {
+export function eligibility(lead: Lead, ctx: { today: string; preparations: PreparationLite[]; manual: boolean; sourceCount: number; fetchableCount?: number }): Eligibility {
   if (lead.status === "DISMISSED" || lead.status === "DUPLICATE") return no("STATUS");
   if (ctx.preparations.some((p) => p.state === "PREPARING" || p.state === "READY")) return no("ACTIVE");
   if (ctx.preparations.some((p) => p.state === "FAILED" && p.day === ctx.today)) return no("FAILED_TODAY");
   if (!ctx.manual && ctx.preparations.some((p) => p.state === "DISCARDED")) return no("DISCARDED");
+  if (!ctx.manual && lead.sources.length > 0 && lead.sources.every((s) => s.current === false)) return no("NOT_CURRENT");
+  const noSource = () => (ctx.sourceCount === 0 ? no("NO_SOURCES") : ctx.fetchableCount === 0 ? no("NO_FETCHABLE_SOURCE") : null);
   const confirmed = (lead.links ?? []).find((l) => l.state === "CONFIRMED");
   if (lead.kind === "UPDATE") {
     if (nonRecruitment(lead.title) === "ELIGIBILITY_EXAM") return no("NOT_A_RECRUITMENT");
     if (!confirmed || confirmed.kind !== "UPDATE_OF") return no("NO_CONFIRMED_JOB");
-    if (ctx.sourceCount === 0) return no("NO_SOURCES");
+    const ns = noSource();
+    if (ns) return ns;
     return { ok: true, mode: "EXISTING", recruitmentId: confirmed.recruitmentId };
   }
   if (lead.status !== "NEW" && lead.status !== "NEEDS_SOURCE") return no("NOT_NEW");
@@ -78,8 +86,7 @@ export function eligibility(lead: Lead, ctx: { today: string; preparations: Prep
   if (leadDeadline({ ...lead, kind: "NEW" }, ctx.today).state === "LAST_DATE_PASSED") return no("LAST_DATE_PASSED");
   if (!lead.organizationId) return no("NEEDS_ORGANISATION");
   if (lead.match.kind === "DUPLICATE" || lead.match.kind === "STRONG") return no("ALREADY_A_JOB");
-  if (ctx.sourceCount === 0) return no("NO_SOURCES");
-  return { ok: true, mode: "NEW" };
+  return noSource() ?? { ok: true, mode: "NEW" };
 }
 
 /** The order leads are prepared in: nearest known last date, then an official link, then more portals, then oldest. */

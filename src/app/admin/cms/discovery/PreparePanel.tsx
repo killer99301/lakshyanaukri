@@ -49,7 +49,7 @@ export function PreparePanel({ onDone }: { onDone: () => void }) {
     <div data-prepare-panel="READY" style={{ ...PANEL, padding: 12, marginBottom: 12, display: "grid", gap: 6, fontSize: 12, color: C.text }}>
       <div style={{ fontWeight: 700 }}>Prepare imports automatically</div>
       <div style={{ color: C.muted, lineHeight: 1.5 }}>
-        Reads a lead&apos;s portal page and the official-looking notice it links, with Smart intake, and keeps the result as a preview on the lead for you to review.
+        Reads, with Smart intake, only addresses it may read automatically: official sites, and portal pages whose published terms permit it (none at present, so leads seen only on portals are left for you to open in Smart intake). The result is kept as a preview on the lead for you to review.
         Nothing is saved to a job or published; every value stays research until you check the official notice.
       </div>
       {b ? (

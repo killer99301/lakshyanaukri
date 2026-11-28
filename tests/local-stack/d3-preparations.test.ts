@@ -156,7 +156,10 @@ const PDF_LONG = makePdf(Array.from({ length: 25 }, (_, i) => `Page ${i + 1} of 
     return answer(out);
   }) as unknown as typeof fetch;
   const TERMS = { "portal.example": { reviewedOn: "test", note: "test fixture only" } };
-  const deps = (over: Record<string, unknown> = {}) => ({ fetchSourceFn, aiFetch, apiKey: "test-key", sleep: async () => {}, gapMs: 0, portalTerms: TERMS, ...over }) as never;
+  // The fixture portal stands as permitted for every caller (eligibility and the inbox too, C1); pacing (C3) is tested
+  // in its own suite, so it is off here.
+  policy.useReviewedPortals(TERMS);
+  const deps = (over: Record<string, unknown> = {}) => ({ fetchSourceFn, aiFetch, apiKey: "test-key", sleep: async () => {}, gapMs: 0, portalTerms: TERMS, pace: false, ...over }) as never;
   const prepare = (leadId: string, manual = true, over: Record<string, unknown> = {}) => prep.prepareLead({ leadId, adminId, manual, deps: deps(over) });
   const resetBudget = () => usage.resetMemoryUsage();
 
@@ -430,7 +433,8 @@ const PDF_LONG = makePdf(Array.from({ length: 25 }, (_, i) => `Page ${i + 1} of 
   const leadN = await lead({ title: "SSC No Source Recruitment 2099", url: "https://unreviewed-portal.example/job" });
   aiCalls = 0;
   const fN = await prepare(leadN);
-  check("F9 no fetchable source: said why, nothing sent", fN.state === "FAILED" && fN.code === "NO_SOURCE" && /site terms are not recorded/.test(fN.why) && aiCalls === 0, fN);
+  // C1 (28 Nov 2026): a lead whose only address may not be fetched is not prepared at all: no claim, no lead slot.
+  check("F9 no fetchable source: said why, nothing sent", fN.state === "SKIPPED" && fN.code === "NO_FETCHABLE_SOURCE" && /not read automatically/.test(fN.why) && aiCalls === 0 && (await prepRows(leadN)).length === 0, fN);
   WEB["https://portal.example/je-admit"] = { type: "text/html", body: page("SSC JE 2099 Admit Card", null) };
   const fU = await prepare(upd);
   const uImp = fU.state === "READY" ? await service.getImport(fU.importId) : null;

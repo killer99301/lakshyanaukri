@@ -18,7 +18,7 @@ expectChecks(S.B, [
   "B1 a last date printed after the link, to the row's end, is stored marked and gives the lead's deadline",
   "B2 a neighbouring row's date is never stored or used; text cut off by the next link gives none",
   "B3 an older unmarked stored date is shown but never used as a last date",
-  "B4 seen again with an extended date, the source's row date is refreshed; seen again without one, it is kept",
+  "B4 seen again with an extended date, the source's row date is refreshed; seen again without one, no date is used and the old one is kept as history (28 Nov 2026: the latest scan is authoritative)",
   "B5 one link printed on two rows with different last dates: no date is taken, and the one stored before is cleared",
 ]);
 expectChecks(S.C, [
@@ -105,8 +105,8 @@ const PAGE = (extendedTo?: string) => `<html><body><ul>
   html = PAGE().replace(" Last Date : 15/01/2099", "");
   await run();
   const afterGone = await stored("/alpha");
-  check("B4 seen again with an extended date, the source's row date is refreshed; seen again without one, it is kept",
-    afterExt === "last-date:2099-02-28" && afterGone === "last-date:2099-02-28", { afterExt, afterGone });
+  check("B4 seen again with an extended date, the source's row date is refreshed; seen again without one, no date is used and the old one is kept as history (28 Nov 2026: the latest scan is authoritative)",
+    afterExt === "last-date:2099-02-28" && afterGone === "last-date-none:2099-02-28", { afterExt, afterGone });
 
   html = PAGE("28/02/2099").replace("</ul>", `<li><a href="https://portal.example/alpha">Alpha Water Board Clerk Recruitment 2099 Correction Form</a> Last Date : 05/03/2099</li></ul>`);
   await run();

@@ -265,7 +265,7 @@ function Importer() {
       if (!imp?.proposal?.meta?.prepared) { setPreparedNote("That prepared import was not found."); return; }
       if (imp.status !== "PREVIEWED") { setPreparedNote(`That prepared import is ${String(imp.status).toLowerCase()}: prepare the lead again, or use Smart intake below.`); return; }
       onReadingPreview({ importId: preparedId, proposal: imp.proposal }, null);
-      setPreparedNote("Prepared automatically from the lead's portal page and the official-looking notice it links. Every value is research until you check the official notice; nothing is saved until you save it.");
+      setPreparedNote("Prepared automatically from the lead's official address (and a portal page only where its terms permit it). Every value is research until you check the official notice; nothing is saved until you save it.");
     }).catch(() => setPreparedNote("That prepared import could not be loaded."));
   }, [preparedId]);
 
