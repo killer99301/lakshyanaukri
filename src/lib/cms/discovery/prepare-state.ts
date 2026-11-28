@@ -9,24 +9,34 @@
 
 import { sql } from "@/lib/db";
 import { linkage } from "@/lib/cms/discovery/links";
-import { preparationsSchemaProblems } from "@/lib/cms/discovery/preparations-migration";
+import { preparationsSchemaShape } from "@/lib/cms/discovery/preparations-migration";
 
 export const prepareSwitchedOn = (env: NodeJS.ProcessEnv = process.env) => env.DISCOVERY_PREPARE === "on";
-let checked: { at: number; problems: string[] } | null = null;
+let checked: { at: number; problems: string[]; longReading: boolean } | null = null;
 const RECHECK_MS = 5 * 60_000;
 export const resetPrepareCheck = () => { checked = null; };
 
-export async function prepareState(env: NodeJS.ProcessEnv = process.env): Promise<{ state: "OFF" } | { state: "READY" } | { state: "UNAVAILABLE"; problems: string[] }> {
+/**
+ * `longReading` (M3, owner decision 28 Nov 2026): the table has the M3 shape, so a long official notice can be read
+ * across runs in a Smart intake reading job. On the M2 shape preparation runs as before and long notices are left for
+ * the admin.
+ */
+export async function prepareState(env: NodeJS.ProcessEnv = process.env): Promise<{ state: "OFF" } | { state: "READY"; longReading: boolean } | { state: "UNAVAILABLE"; problems: string[] }> {
   if (!prepareSwitchedOn(env)) return { state: "OFF" };
   if (!checked || Date.now() - checked.at > RECHECK_MS) {
     let problems: string[];
-    try { problems = await preparationsSchemaProblems(); } catch (e) { problems = [`the schema could not be read: ${e instanceof Error ? e.message : String(e)}`]; }
-    checked = { at: Date.now(), problems };
+    let longReading = false;
+    try {
+      const shape = await preparationsSchemaShape();
+      problems = shape.shape ? [] : shape.problems;
+      longReading = shape.shape === "M3";
+    } catch (e) { problems = [`the schema could not be read: ${e instanceof Error ? e.message : String(e)}`]; }
+    checked = { at: Date.now(), problems, longReading };
   }
   const own = checked.problems;
   const d2 = await linkage(env);
   const problems = [...own, ...(d2.state === "READY" ? [] : [d2.state === "OFF" ? "D2 lead linkage is switched off (DISCOVERY_LINKS)" : "D2 lead linkage is unavailable (its table is not as expected)"])];
-  return problems.length ? { state: "UNAVAILABLE", problems } : { state: "READY" };
+  return problems.length ? { state: "UNAVAILABLE", problems } : { state: "READY", longReading: checked.longReading };
 }
 
 const event = (o: { by: string | null; to: string; reason: string; importId?: string }) =>

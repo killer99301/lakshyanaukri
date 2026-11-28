@@ -27,9 +27,24 @@ export const PREPARE_LIMITS = {
   leaseSeconds: 180,
   /** A stored preview can be saved for 7 days (applyImportFlow); a prepared one older than that has expired. */
   previewDays: 7,
+  /**
+   * M3 (owner decision 28 Nov 2026): a long official notice (over maxPdfPages) is read in Smart intake's reading job,
+   * across runs, with its own allowance: its reading estimate plus a small margin for resends, never above this
+   * (never simply this), and never below the ordinary requestsPerLead. A notice needing more is left for the admin.
+   */
+  longNoticeMaxRequests: 20,
+  longNoticeResendMargin: 2,
+  /** How long one Prepare (or one daily step) may keep reading a long notice before it waits for the next. */
+  readingStepMs: 80_000,
 } as const;
 
-export type PreparationState = "PREPARING" | "READY" | "FAILED" | "USED" | "DISCARDED" | "EXPIRED";
+/** The allowance for a long official notice from its reading estimate, or null when it needs more than the maximum. */
+export function longNoticeAllowance(estimate: number): number | null {
+  const want = Math.max(PREPARE_LIMITS.requestsPerLead, estimate + PREPARE_LIMITS.longNoticeResendMargin);
+  return want > PREPARE_LIMITS.longNoticeMaxRequests ? null : want;
+}
+
+export type PreparationState = "PREPARING" | "READY" | "FAILED" | "USED" | "DISCARDED" | "EXPIRED" | "READING";
 export interface PreparationLite { state: PreparationState; day: string; reasonCode: string | null }
 
 export type NotEligible =

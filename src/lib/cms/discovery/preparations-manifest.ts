@@ -61,8 +61,39 @@ export const PREPARATIONS_INDEXES: Record<string, string> = {
 
 const isNotNull = (c: { name: string; def: string }) => /^NOT NULL\b/i.test(c.def.trim());
 
-/** Every difference from the manifest, as lines to print; empty when the table is exactly as expected. */
-export function preparationsProblems(s: SchemaSnapshot): string[] {
+// ── M3 (owner decision 28 Nov 2026): long official notices read across runs (preparations-m3.sql) ──
+export interface PreparationsManifest { columns: SchemaSnapshot["columns"]; constraints: Record<string, string>; indexes: Record<string, string> }
+export const M2_MANIFEST: PreparationsManifest = { columns: PREPARATIONS_COLUMNS, constraints: PREPARATIONS_CONSTRAINTS, indexes: PREPARATIONS_INDEXES };
+export const M3_MANIFEST: PreparationsManifest = {
+  columns: [...PREPARATIONS_COLUMNS,
+    { name: "import_job_id", type: "uuid", nullable: true, default: null },
+    { name: "ai_request_limit", type: "smallint", nullable: false, default: "8" }],
+  constraints: {
+    ...PREPARATIONS_CONSTRAINTS,
+    lead_preps_job_fk: "FOREIGN KEY (import_job_id) REFERENCES recruitment_import_jobs(job_id) ON DELETE SET NULL",
+    lead_preps_limit_check: "CHECK (((ai_request_limit >= 1) AND (ai_request_limit <= 20)))",
+    lead_preps_reading_job: "CHECK ((((state)::text <> 'READING'::text) OR (import_job_id IS NOT NULL)))",
+    lead_preps_reason_check: "CHECK (((reason_code IS NULL) OR ((reason_code)::text = ANY ((ARRAY['NO_SOURCE'::character varying, 'LONG_NOTICE'::character varying, 'BUDGET'::character varying, 'AI_FAILED'::character varying, 'NOTHING_READ'::character varying, 'INTERRUPTED'::character varying, 'REFUSED'::character varying, 'ERROR'::character varying, 'NEEDS_REVIEW'::character varying])::text[]))))",
+    lead_preps_requests_check: "CHECK (((ai_requests >= 0) AND (ai_requests <= ai_request_limit)))",
+    lead_preps_state_check: "CHECK (((state)::text = ANY ((ARRAY['PREPARING'::character varying, 'READY'::character varying, 'FAILED'::character varying, 'USED'::character varying, 'DISCARDED'::character varying, 'EXPIRED'::character varying, 'READING'::character varying])::text[])))",
+  },
+  indexes: {
+    ...PREPARATIONS_INDEXES,
+    uq_lead_preps_active: "CREATE UNIQUE INDEX uq_lead_preps_active ON public.discovery_lead_preparations USING btree (lead_id) WHERE ((state)::text = ANY ((ARRAY['PREPARING'::character varying, 'READY'::character varying, 'READING'::character varying])::text[]))",
+  },
+};
+
+/** Which approved shape the table has exactly (M2, or M3 with long-notice reading), or every difference from M3. */
+export function preparationsShape(s: SchemaSnapshot): { shape: "M2" | "M3" } | { shape: null; problems: string[] } {
+  const m3 = preparationsProblems(s, M3_MANIFEST);
+  if (m3.length === 0) return { shape: "M3" };
+  if (preparationsProblems(s, M2_MANIFEST).length === 0) return { shape: "M2" };
+  return { shape: null, problems: m3 };
+}
+
+/** Every difference from a manifest (M2 by default), as lines to print; empty when the table is exactly as expected. */
+export function preparationsProblems(s: SchemaSnapshot, m: PreparationsManifest = M2_MANIFEST): string[] {
+  const PREPARATIONS_COLUMNS = m.columns, PREPARATIONS_CONSTRAINTS = m.constraints, PREPARATIONS_INDEXES = m.indexes;
   if (s.columns.length === 0) return [`table ${PREPARATIONS_TABLE} is missing`];
   const problems: string[] = [];
   const have = new Map(s.columns.map((c) => [c.name, c]));

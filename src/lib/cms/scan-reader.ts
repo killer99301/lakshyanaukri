@@ -75,7 +75,7 @@ export async function readScannedNotice(opts: {
   const feature = opts.feature ?? "assist";
 
   const reserved = await reserveAiRequest(feature);
-  if (!reserved.allowed) return { ok: false, reason: capReachedMessage(reserved.cap) };
+  if (!reserved.allowed) return { ok: false, reason: reserved.why ?? capReachedMessage(reserved.cap) };
 
   const model = process.env.GEMINI_MODEL || DEFAULT_GEMINI_MODEL;
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${opts.apiKey}`;

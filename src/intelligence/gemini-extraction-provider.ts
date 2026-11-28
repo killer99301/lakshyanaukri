@@ -19,6 +19,7 @@
 // drive all test scenarios without any real API calls.
 
 import type { PageSection, SectionType } from "./page-structurer";
+import { reserveAiRequest } from "@/lib/ai-usage";
 import type {
   ExtractionProvider,
   ProviderExtractionResult,
@@ -324,6 +325,10 @@ export class GeminiExtractionProvider implements ExtractionProvider {
     let attempt = 0;
 
     while (true) {
+      // S4 (28 Nov 2026): every send, retries included, takes a place under the site's daily cap and its shared
+      // per-minute ceiling first ("New jobs search"); a refused one is not sent.
+      const reserved = await reserveAiRequest("job-search");
+      if (!reserved.allowed) throw new Error(`GeminiExtractionProvider: not sent: ${reserved.why ?? "the site's daily AI limit is reached"}`);
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
 

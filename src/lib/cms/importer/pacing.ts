@@ -79,7 +79,7 @@ export function retryingFetch(base: typeof fetch, opts: RetryOptions = {}): { fe
       const asked = quota?.retryAfterMs !== undefined && quota.retryAfterMs <= MAX_ASKED_WAIT_MS ? quota.retryAfterMs + 500 : undefined;
       await sleep(asked ?? backoff[Math.min(attempt, backoff.length - 1)]);
       if (init?.signal?.aborted) return response;
-      if (!(await reserve(feature)).allowed) return response; // the daily allowance is used up: no resend
+      if (!(await reserve(feature)).allowed) return response; // the daily allowance or the per-minute ceiling (S4) refuses: no resend
       stats.retried++;
     }
   }) as typeof fetch;

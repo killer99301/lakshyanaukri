@@ -68,6 +68,8 @@ export interface FetchOptions {
    * as refused with that reason. Without it, redirects are followed as before (every hop still checked here).
    */
   beforeRedirect?: (to: URL, from: URL) => Promise<string | null>;
+  /** Tests: TLS 1.3 only from the first try (normally used only after the TLS 1.2 handshake quirk, S1). */
+  tls13Only?: boolean;
 }
 
 const PRIVATE_ERROR = "That address points to a private network and is not read";
@@ -122,11 +124,14 @@ function pinnedLookup(resolve: Resolver, blocked: (ip: string) => boolean): Look
 
 interface Answer { status: number; headers: http.IncomingHttpHeaders; body: Readable }
 
-function requestOnce(url: URL, resolve: Resolver, blocked: (ip: string) => boolean, signal: AbortSignal): Promise<Answer> {
+function requestOnce(url: URL, resolve: Resolver, blocked: (ip: string) => boolean, signal: AbortSignal, tls13Only = false): Promise<Answer> {
   return new Promise((done, fail) => {
     const lib = url.protocol === "https:" ? https : http;
     const req = lib.request(url, {
       method: "GET",
+      // S1 (28 Nov 2026): TLS 1.3 only, for a server that breaks while negotiating TLS 1.2. The certificate is verified
+      // exactly as on every other request (rejectUnauthorized stays at its default, true).
+      ...(tls13Only ? { minVersion: "TLSv1.3" as const } : {}),
       lookup: pinnedLookup(resolve, blocked),
       agent: false,
       signal,
@@ -158,6 +163,17 @@ function decoded(answer: Answer): Readable {
   return answer.body;
 }
 
+/**
+ * A server that breaks off the TLS 1.2 handshake with an unexpected message (IBPS, 28 Nov 2026: TLS 1.3 completes and
+ * its certificate verifies). Only this failure is retried, once, with TLS 1.3 only; nothing about verification changes.
+ */
+export function tls12HandshakeQuirk(e: unknown): boolean {
+  for (let x: unknown = e, i = 0; x && i < 4; x = (x as { cause?: unknown }).cause, i++) {
+    if ((x as { code?: unknown }).code === "ERR_SSL_UNEXPECTED_MESSAGE") return true;
+  }
+  return false;
+}
+
 /** The TLS certificate error code behind a failed request (also when wrapped), or null. */
 export function certificateFault(e: unknown): string | null {
   for (let x: unknown = e, i = 0; x && i < 4; x = (x as { cause?: unknown }).cause, i++) {
@@ -177,7 +193,12 @@ export async function fetchSource(raw: string, opts: FetchOptions = {}): Promise
     if (!checked.ok) return { ok: false, error: checked.error, ...(checked.refused ? { refused: true } : {}) };
     let res: Answer;
     try {
-      res = await requestOnce(checked.url, resolve, blocked, signal);
+      try {
+        res = await requestOnce(checked.url, resolve, blocked, signal, opts.tls13Only);
+      } catch (e) {
+        if (opts.tls13Only || checked.url.protocol !== "https:" || !tls12HandshakeQuirk(e)) throw e;
+        res = await requestOnce(checked.url, resolve, blocked, signal, true);
+      }
     } catch (e) {
       if (e instanceof PrivateAddressError) return { ok: false, refused: true, error: PRIVATE_ERROR };
       const cert = certificateFault(e);

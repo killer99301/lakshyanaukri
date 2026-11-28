@@ -23,7 +23,8 @@ import { sql } from "@/lib/db";
 import { resolveDailyCap, trustedUsageStore, usageDay, type UsageStore } from "@/lib/ai-usage";
 import { PREPARE_LIMITS } from "@/lib/cms/discovery/prepare-rules";
 
-export interface Budget { store: UsageStore; cap: number; day: string }
+/** `leadLimitFromRow` (M3): the lead's allowance is its row's ai_request_limit (8, or up to 20 for a long official notice). */
+export interface Budget { store: UsageStore; cap: number; day: string; leadLimitFromRow?: boolean }
 export type Refusal = { ok: false; code: "BUDGET" | "UNCERTAIN" | "LEAD_LIMIT"; why: string };
 
 /** The budget's counters for today, or why automatic preparation cannot run (fails closed). */
@@ -68,11 +69,16 @@ export async function reserveSend(b: Budget, preparationId: string, feature: str
   const refund = async () => { for (const u of done.reverse()) await u().catch(() => undefined); };
   const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : NaN);
   try {
-    const rows = await sql`
-      UPDATE discovery_lead_preparations SET ai_requests = ai_requests + 1, updated_at = now()
-      WHERE id = ${preparationId}::uuid AND state = 'PREPARING' AND lease_until > now() AND ai_requests < ${PREPARE_LIMITS.requestsPerLead}
-      RETURNING ai_requests`;
-    if (!rows.length) return { ok: false, code: "LEAD_LIMIT", why: `This lead's ${PREPARE_LIMITS.requestsPerLead} AI requests are used up (or its run lost its turn).` };
+    const rows = b.leadLimitFromRow
+      ? await sql`
+        UPDATE discovery_lead_preparations SET ai_requests = ai_requests + 1, updated_at = now()
+        WHERE id = ${preparationId}::uuid AND state = 'PREPARING' AND lease_until > now() AND ai_requests < ai_request_limit
+        RETURNING ai_requests`
+      : await sql`
+        UPDATE discovery_lead_preparations SET ai_requests = ai_requests + 1, updated_at = now()
+        WHERE id = ${preparationId}::uuid AND state = 'PREPARING' AND lease_until > now() AND ai_requests < ${PREPARE_LIMITS.requestsPerLead}
+        RETURNING ai_requests`;
+    if (!rows.length) return { ok: false, code: "LEAD_LIMIT", why: "This lead's AI request allowance is used up (or its run lost its turn)." };
     done.push(() => sql`UPDATE discovery_lead_preparations SET ai_requests = ai_requests - 1 WHERE id = ${preparationId}::uuid AND ai_requests > 0`);
     const day = num(await b.store.increment(b.day, "d3:requests", 1));
     done.push(() => b.store.increment(b.day, "d3:requests", -1));

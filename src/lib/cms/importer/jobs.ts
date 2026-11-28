@@ -40,12 +40,14 @@ import type { LeadProvenance } from "@/lib/cms/discovery/links";
 // Kept in the job's own new_job data under a reserved key (no schema change): { ...newJob, _lead } for a new job,
 // { _lead } for an existing one. Every reader of new_job takes it apart first, so the new job's details and the
 // listings read exactly as before, and the finished preview records the lead the server checked at the start.
-type StoredNewJob = (Partial<NewJobInput> & { _lead?: LeadProvenance }) | null;
-/** The new job's details (a new job only) and the checked lead, from a job row. */
-export function jobTarget(job: J): { newJob: NewJobInput | undefined; lead: LeadProvenance | null } {
+// M3 (28 Nov 2026): a reading started by an automatic preparation (D3) also keeps that preparation under the reserved
+// key _prepared, so the finished preview is marked prepared and its save or discard follows the preparation.
+type StoredNewJob = (Partial<NewJobInput> & { _lead?: LeadProvenance; _prepared?: { preparationId: string } }) | null;
+/** The new job's details (a new job only), the checked lead, and the preparation it was started by, from a job row. */
+export function jobTarget(job: J): { newJob: NewJobInput | undefined; lead: LeadProvenance | null; prepared: { preparationId: string } | null } {
   const stored = (job.new_job as StoredNewJob) ?? null;
-  const { _lead, ...rest } = stored ?? {};
-  return { newJob: job.mode === "NEW" && stored ? (rest as NewJobInput) : undefined, lead: _lead ?? null };
+  const { _lead, _prepared, ...rest } = stored ?? {};
+  return { newJob: job.mode === "NEW" && stored ? (rest as NewJobInput) : undefined, lead: _lead ?? null, prepared: _prepared ?? null };
 }
 
 // ─── Limits ───────────────────────────────────────────────
@@ -152,6 +154,8 @@ export async function createReadingJob(opts: {
   adminId: string; mode: "NEW" | "EXISTING"; recruitmentId?: string; newJob?: NewJobInput; sources: JobSourceInput[];
   /** D2: the lead Smart intake was opened from; checked here as a preview checks it, never trusted as sent. */
   leadId?: string | null;
+  /** M3: the automatic preparation (D3) that started this reading; set by the server, never by a request. */
+  prepared?: { preparationId: string } | null;
 }): Promise<{ jobId: string }> {
   if (opts.sources.length === 0) throw new JobError("Add at least one PDF");
   if (opts.sources.length > MAX_SOURCES) throw new JobError(`At most ${MAX_SOURCES} sources in one import`);
@@ -180,7 +184,9 @@ export async function createReadingJob(opts: {
     if (err instanceof ImportInputError) throw new JobError(err.message, err.status);
     throw err;
   }
-  const stored: StoredNewJob = opts.newJob || lead ? { ...(opts.mode === "NEW" ? opts.newJob : {}), ...(lead ? { _lead: lead } : {}) } : null;
+  const stored: StoredNewJob = opts.newJob || lead || opts.prepared
+    ? { ...(opts.mode === "NEW" ? opts.newJob : {}), ...(lead ? { _lead: lead } : {}), ...(opts.prepared ? { _prepared: { preparationId: opts.prepared.preparationId } } : {}) }
+    : null;
   await purgeOldJobs();
   const jobId = randomUUID();
   const sources: JobSource[] = opts.sources.map((s, i) => ({
@@ -637,7 +643,7 @@ async function buildJobPreview(job: J, opts: { adminId: string; jobId: string; a
   const parts = await partsOf(opts.jobId, true);
   const taskRows = await sql`SELECT task_no, source_no, kind, first_page, last_page, status, result, reason FROM recruitment_import_job_tasks WHERE job_id = ${opts.jobId} ORDER BY task_no`;
   const mode = job.mode as "NEW" | "EXISTING";
-  const { newJob, lead } = jobTarget(job);
+  const { newJob, lead, prepared } = jobTarget(job);
   const { record, organizationId, basis } = await resolveTarget({ mode, recruitmentId: (job.recruitment_id as string | null) ?? undefined, newJob });
   const parsed = (v: unknown) => (typeof v === "string" ? JSON.parse(v) : v);
   const scans = await scanPagesOf(opts.jobId);
@@ -692,7 +698,7 @@ async function buildJobPreview(job: J, opts: { adminId: string; jobId: string; a
   }
   const paced = retryingFetch(opts.fetchFn ?? ((input, init) => globalThis.fetch(input, init)));
   const out = await assemblePreview({
-    adminId: opts.adminId, mode, newJob, apiKey: opts.apiKey, record, organizationId, basis, read, lead,
+    adminId: opts.adminId, mode, newJob, apiKey: opts.apiKey, record, organizationId, basis, read, lead, prepared,
     aiFetch: paced.fetch, aiStats: { sent: Number(job.ai_sent) + paced.stats.sent, retried: Number(job.ai_retried), failed: Number(job.ai_failed) },
   });
   const unreadLines = (out.proposal.meta.sources as Array<{ vacancyTables?: { coverage?: { unreadLines?: unknown[] } } | null }>)

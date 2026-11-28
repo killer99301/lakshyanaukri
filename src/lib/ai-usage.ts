@@ -20,6 +20,7 @@
 // Server-only.
 
 import { AsyncLocalStorage } from "node:async_hooks";
+import { randomUUID } from "node:crypto";
 import { Redis } from "@upstash/redis";
 
 export type AiFeature = "assist" | "update-check" | "job-search" | "import";
@@ -107,46 +108,51 @@ export interface Reservation {
   /** Requests counted today, including this one when it was allowed. */
   usedToday: number;
   cap: number;
+  /** Why it was refused, when not by the daily cap (the per-minute ceiling, S4). */
+  why?: string;
 }
 
-// ── Per-minute pacing (C3, owner decision 28 Nov 2026) ──
+// ── Per-minute ceiling (C3, owner decision 28 Nov 2026; S4, owner decision 28 Nov 2026: one hard ceiling) ──
 //
-// The free Gemini tier allows 15 requests a minute. Every request the site sends is counted in a per-minute window
-// shared by all instances (Redis; in memory only off Vercel). A request the admin starts is never held back, only
-// counted. An automatic one (D3 preparation) is sent only when at least `autoGapMs` has passed since the previous
-// automatic one AND the site sent fewer than perMinute − keepForAdmin requests in the last minute (estimated from this
-// minute's count and the previous minute's, weighted by the time left of it): automation takes at most 10 a minute and
-// leaves the admin at least 5. An automatic request that would wait longer than maxWaitMs is not sent.
-export const AI_PACE = { perMinute: 15, keepForAdmin: 5, autoGapMs: 6_000, maxWaitMs: 30_000 } as const;
+// The free Gemini tier allows 15 requests a minute. EVERY request the site sends to the model (the admin's and
+// automatic ones, first sends and resends) first takes a place in one log of request times shared by all instances
+// (a Redis sorted set, read and written in one atomic script on Redis's own clock). A place is given only while fewer
+// than perMinute requests were placed in the last windowMs (a rolling minute, with a one-second margin):
+//   - an admin request may use up to perMinute (15); when the minute is full it waits for the earliest free place,
+//     at most adminMaxWaitMs, and is otherwise refused ("try again in a minute"), so a server function is never held
+//     open long;
+//   - an automatic one (D3 preparation) only while fewer than perMinute − keepForAdmin (10) were placed, and at least
+//     autoGapMs after the previous automatic one; it waits at most autoMaxWaitMs.
+// Without a shared log the site fails safe: on Vercel without Redis, or when Redis cannot be asked, nothing is sent.
+// A local copy without Redis is one developer's: it is not paced (tests install the in-memory log to test pacing).
+export const AI_PACE = { perMinute: 15, keepForAdmin: 5, windowMs: 61_000, autoGapMs: 6_000, autoMaxWaitMs: 30_000, adminMaxWaitMs: 20_000 } as const;
 
-interface PaceStore {
-  /** 0 when an automatic request may go now (and it is counted); otherwise how many ms to wait before asking again. */
-  claimAuto(gapMs: number, autoLimit: number): Promise<number>;
-  /** Counts a request the admin started. */
-  count(): Promise<void>;
+export interface PaceStore {
+  /** 0 when the request may go now (its place is taken); otherwise how many ms until a place may be free. */
+  claim(kind: "auto" | "admin", limit: number, gapMs: number, windowMs: number): Promise<number>;
 }
-const PACE_MINUTE = "ai-pace:minute:";
+const PACE_LOG = "ai-pace:log";
 const PACE_NEXT = "ai-pace:auto-next";
-// Redis's own clock, so instances never disagree about the minute or the gap.
 const PACE_CLAIM = `
 local t = redis.call('TIME')
 local now = tonumber(t[1]) * 1000 + math.floor(tonumber(t[2]) / 1000)
-local minute = math.floor(now / 60000)
-local cur = tonumber(redis.call('GET', KEYS[1] .. minute) or '0')
-local prev = tonumber(redis.call('GET', KEYS[1] .. (minute - 1)) or '0')
-local est = prev * (1 - (now % 60000) / 60000) + cur
-if est + 1 > tonumber(ARGV[2]) then return 2000 end
-local nxt = tonumber(redis.call('GET', KEYS[2]) or '0')
-if now < nxt then return nxt - now end
-redis.call('INCR', KEYS[1] .. minute)
-redis.call('PEXPIRE', KEYS[1] .. minute, 180000)
-redis.call('SET', KEYS[2], tostring(now + tonumber(ARGV[1])), 'PX', tonumber(ARGV[1]) + 60000)
-return 0`;
-const PACE_COUNT = `
-local t = redis.call('TIME')
-local minute = math.floor((tonumber(t[1]) * 1000 + math.floor(tonumber(t[2]) / 1000)) / 60000)
-redis.call('INCR', KEYS[1] .. minute)
-redis.call('PEXPIRE', KEYS[1] .. minute, 180000)
+local win = tonumber(ARGV[4])
+redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', now - win)
+local n = redis.call('ZCARD', KEYS[1])
+local limit = tonumber(ARGV[2])
+if n >= limit then
+  local e = redis.call('ZRANGE', KEYS[1], n - limit, n - limit, 'WITHSCORES')
+  local w = tonumber(e[2]) + win - now + 1
+  if w < 1 then w = 1 end
+  return w
+end
+if ARGV[1] == 'auto' then
+  local nxt = tonumber(redis.call('GET', KEYS[2]) or '0')
+  if now < nxt then return nxt - now end
+  redis.call('SET', KEYS[2], tostring(now + tonumber(ARGV[3])), 'PX', tonumber(ARGV[3]) + win)
+end
+redis.call('ZADD', KEYS[1], now, tostring(now) .. ':' .. ARGV[5])
+redis.call('PEXPIRE', KEYS[1], win * 2)
 return 0`;
 
 function redisPace(): PaceStore | null {
@@ -156,62 +162,68 @@ function redisPace(): PaceStore | null {
   redis ??= new Redis({ url, token });
   const client = redis;
   return {
-    async claimAuto(gapMs, autoLimit) { return Number(await client.eval(PACE_CLAIM, [PACE_MINUTE, PACE_NEXT], [String(gapMs), String(autoLimit)])); },
-    async count() { await client.eval(PACE_COUNT, [PACE_MINUTE], []); },
+    async claim(kind, limit, gapMs, windowMs) {
+      return Number(await client.eval(PACE_CLAIM, [PACE_LOG, PACE_NEXT], [kind, String(limit), String(gapMs), String(windowMs), randomUUID()]));
+    },
   };
 }
-const paceMemory = { minutes: new Map<number, number>(), next: 0 };
-const memoryPace: PaceStore = {
-  async claimAuto(gapMs, autoLimit) {
+const paceMemory = { log: [] as number[], next: 0 };
+/** The same rules in this process only: for tests (usePaceStore), never a substitute for the shared log. */
+export const memoryPaceStore: PaceStore = {
+  async claim(kind, limit, gapMs, windowMs) {
     const now = Date.now();
-    const minute = Math.floor(now / 60_000);
-    const cur = paceMemory.minutes.get(minute) ?? 0;
-    const est = (paceMemory.minutes.get(minute - 1) ?? 0) * (1 - (now % 60_000) / 60_000) + cur;
-    if (est + 1 > autoLimit) return 2_000;
-    if (now < paceMemory.next) return paceMemory.next - now;
-    paceMemory.minutes.set(minute, cur + 1);
-    paceMemory.next = now + gapMs;
+    paceMemory.log = paceMemory.log.filter((t) => t > now - windowMs).sort((a, b) => a - b);
+    const n = paceMemory.log.length;
+    if (n >= limit) return Math.max(1, paceMemory.log[n - limit] + windowMs - now + 1);
+    if (kind === "auto") {
+      if (now < paceMemory.next) return paceMemory.next - now;
+      paceMemory.next = now + gapMs;
+    }
+    paceMemory.log.push(now);
     return 0;
   },
-  async count() {
-    const minute = Math.floor(Date.now() / 60_000);
-    paceMemory.minutes.set(minute, (paceMemory.minutes.get(minute) ?? 0) + 1);
-  },
 };
-export function resetMemoryPace(): void { paceMemory.minutes.clear(); paceMemory.next = 0; }
+export function resetMemoryPace(): void { paceMemory.log = []; paceMemory.next = 0; }
+const unpaced: PaceStore = { async claim() { return 0; } };
 let paceOverride: PaceStore | null = null;
 /** Tests only: replace the pace store (null restores the default). */
 export function usePaceStore(store: PaceStore | null): void { paceOverride = store; }
 function paceStore(): PaceStore | null {
   if (paceOverride) return paceOverride;
-  return redisPace() ?? (process.env.VERCEL ? null : memoryPace);
+  return redisPace() ?? (process.env.VERCEL ? null : unpaced);
 }
 
-/**
- * Waits until an automatic request may be sent under the per-minute pace, and counts it; or says why it may not be
- * sent (the pace counter cannot be asked, or the wait would be too long). Fails closed.
- */
-export async function paceAutomaticSend(opts: { gapMs?: number; maxWaitMs?: number; sleep?: (ms: number) => Promise<void> } = {}): Promise<{ ok: true; waitedMs: number } | { ok: false; why: string }> {
+type Paced = { ok: true; waitedMs: number } | { ok: false; why: string };
+async function takePlace(kind: "auto" | "admin", opts: { gapMs?: number; maxWaitMs?: number; sleep?: (ms: number) => Promise<void> }): Promise<Paced> {
   const store = paceStore();
   if (!store) return { ok: false, why: "No shared AI pace counter is configured on this site, so nothing was sent." };
+  const limit = kind === "auto" ? AI_PACE.perMinute - AI_PACE.keepForAdmin : AI_PACE.perMinute;
   const gap = opts.gapMs ?? AI_PACE.autoGapMs;
-  const max = opts.maxWaitMs ?? AI_PACE.maxWaitMs;
+  const max = opts.maxWaitMs ?? (kind === "auto" ? AI_PACE.autoMaxWaitMs : AI_PACE.adminMaxWaitMs);
   const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   let waited = 0;
   for (;;) {
     let wait: number;
-    try { wait = await store.claimAuto(gap, AI_PACE.perMinute - AI_PACE.keepForAdmin); } catch { return { ok: false, why: "The AI pace counter could not be asked, so nothing was sent." }; }
+    try { wait = await store.claim(kind, limit, gap, AI_PACE.windowMs); } catch { return { ok: false, why: "The AI pace counter could not be asked, so nothing was sent." }; }
     if (!Number.isFinite(wait)) return { ok: false, why: "The AI pace counter could not be trusted, so nothing was sent." };
     if (wait <= 0) return { ok: true, waitedMs: waited };
-    if (waited + wait > max) return { ok: false, why: `The site is near the AI provider's per-minute limit (${AI_PACE.perMinute} a minute, ${AI_PACE.keepForAdmin} kept for you), so the reading was stopped; it is tried again later.` };
+    if (waited + wait > max) {
+      return { ok: false, why: kind === "auto"
+        ? `The site is near the AI provider's per-minute limit (${AI_PACE.perMinute} a minute, ${AI_PACE.keepForAdmin} kept for you), so the reading was stopped; it is tried again later.`
+        : `The AI is at its limit of ${AI_PACE.perMinute} requests a minute. Try again in a minute.` };
+    }
     await sleep(wait);
     waited += wait;
   }
 }
 
-/** Counts a request the admin started in the per-minute pace. Never refuses it, never throws. */
-async function countInteractiveSend(): Promise<void> {
-  try { await paceStore()?.count(); } catch { /* counting is best-effort for the admin's own requests */ }
+/** An automatic request's place under the per-minute ceiling (waits within its limit, or says why not). Fails closed. */
+export function paceAutomaticSend(opts: { gapMs?: number; maxWaitMs?: number; sleep?: (ms: number) => Promise<void> } = {}): Promise<Paced> {
+  return takePlace("auto", opts);
+}
+/** An admin request's place under the same ceiling (S4): it waits briefly when the minute is full, or is refused. */
+export function paceAdminSend(opts: { maxWaitMs?: number; sleep?: (ms: number) => Promise<void> } = {}): Promise<Paced> {
+  return takePlace("admin", opts);
 }
 
 // ── Automatic preparation (D3): strict, fail-closed reservations ──
@@ -229,17 +241,23 @@ export function withStrictAiReservation<T>(reserver: StrictReserver, fn: () => P
 export const insideStrictReservation = () => strictContext.getStore() !== undefined;
 
 /**
- * Counts one request about to be sent. Refuses it when today's total has
- * already reached the cap; a refused request is not counted.
+ * Counts one request about to be sent. Refuses it when the per-minute ceiling has no place for it within a short
+ * wait (S4: the admin's requests too; `why` says so), or when today's total has already reached the cap; a request
+ * refused by the daily cap is not counted. A daily count that cannot be made does not stop the admin's request.
  */
 export async function reserveAiRequest(
   feature: AiFeature,
-  opts: { store?: UsageStore; cap?: number; now?: Date } = {},
+  opts: { store?: UsageStore; cap?: number; now?: Date; pace?: { maxWaitMs?: number; sleep?: (ms: number) => Promise<void> } } = {},
 ): Promise<Reservation> {
   const strict = strictContext.getStore();
   if (strict) return strict(feature);
   const cap = opts.cap ?? resolveDailyCap();
   const day = usageDay(opts.now);
+  // Only when there is a pace log to ask (a local copy without Redis is not paced, and is not delayed by asking).
+  if (paceStore() !== unpaced) {
+    const paced = await paceAdminSend(opts.pace ?? {});
+    if (!paced.ok) return { allowed: false, usedToday: 0, cap, why: paced.why };
+  }
   try {
     const store = opts.store ?? defaultStore();
     const total = await store.increment(day, "total", 1);
@@ -249,11 +267,9 @@ export async function reserveAiRequest(
       return { allowed: false, usedToday: total - 1, cap };
     }
     await store.increment(day, feature, 1);
-    await countInteractiveSend();
     return { allowed: true, usedToday: total, cap };
   } catch (err) {
     console.error("[AI usage] count failed:", err instanceof Error ? err.name : "error");
-    await countInteractiveSend();
     return { allowed: true, usedToday: 0, cap };
   }
 }

@@ -48,7 +48,7 @@ export async function askForUpdates(opts: {
   if (!opts.apiKey) return { ok: false, reason: "AI is not configured on this site." };
 
   const reserved = await reserveAiRequest("update-check");
-  if (!reserved.allowed) return { ok: false, reason: capReachedMessage(reserved.cap) };
+  if (!reserved.allowed) return { ok: false, reason: reserved.why ?? capReachedMessage(reserved.cap) };
 
   // Web search can be allowed on a different model than the one used for reading,
   // so it may be pointed at its own (GEMINI_SEARCH_MODEL).

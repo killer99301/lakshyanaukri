@@ -251,7 +251,8 @@ async function runStep(key: StepKey, run: RunRecord, c: { env: NodeJS.ProcessEnv
     // The budget, or its count, does not allow more today: the rest of today's preparations are skipped, said.
     const stop = (out.state === "SKIPPED" && (out.code === "BUDGET" || out.code === "UNCERTAIN")) || (out.state === "FAILED" && out.code === "BUDGET");
     if (stop) skipRest("today's preparation budget, or its count, does not allow more", "preparation stopped for today: budget");
-    return { key, state: out.state === "READY" ? "DONE" : out.state === "FAILED" ? "FAILED" : "SKIPPED", at: at(), result: out };
+    // M3: a long notice whose reading carries on (READING) did its share of work today: done for today, more tomorrow.
+    return { key, state: out.state === "READY" || out.state === "READING" ? "DONE" : out.state === "FAILED" ? "FAILED" : "SKIPPED", at: at(), result: out };
   }
   // DIGEST: claimed once; never sent twice.
   if (!(await c.store.setIfAbsent(digestKey(run.day), "sending", KEEP_SECONDS))) {

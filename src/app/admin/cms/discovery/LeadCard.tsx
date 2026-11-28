@@ -191,8 +191,16 @@ function LeadPreparation({ lead, busy, onAction }: { lead: Lead; busy?: boolean;
     );
   }
   if (p?.state === "PREPARING") return <div data-lead-prepare="PREPARING" style={{ color: C.amber }}>Being prepared…</div>;
+  if (p?.state === "READING") {
+    return (
+      <div data-lead-prepare="READING" style={{ color: C.amber }}>
+        Reading its long official notice ({p.aiRequests} of {p.aiRequestLimit} AI requests used): {p.reason ?? "it carries on at the next Prepare or daily run"}.{" "}
+        <button data-prepare={lead.id} disabled={busy} onClick={() => onAction("PREPARE", {})} aria-label={`Carry on reading the long notice for “${lead.title}”`} style={quietBtn}>Carry on reading now</button>
+      </div>
+    );
+  }
   const last = p && (p.state === "FAILED" || p.state === "EXPIRED" || p.state === "DISCARDED")
-    ? <span data-lead-prepare-last={p.state} style={{ color: C.muted }}>{p.state === "FAILED" ? `Last preparation failed: ${p.reason ?? p.reasonCode}` : p.state === "EXPIRED" ? "Its prepared import expired (older than 7 days)." : "You discarded its prepared import."} </span>
+    ? <span data-lead-prepare-last={p.state} style={{ color: C.muted }}>{p.state === "FAILED" ? `${p.reasonCode === "NEEDS_REVIEW" ? "Needs your review" : "Last preparation failed"}: ${p.reason ?? p.reasonCode}` : p.state === "EXPIRED" ? "Its prepared import expired (older than 7 days)." : "You discarded its prepared import."} </span>
     : null;
   const ok = lead.preparable?.ok;
   return (

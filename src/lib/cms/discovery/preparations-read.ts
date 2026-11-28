@@ -19,6 +19,8 @@ export interface PreparationView extends PreparationLite {
   reason: string | null; aiRequests: number; sources: Array<Record<string, unknown>>; createdAt: string; updatedAt: string;
   /** D4: made by the scheduled daily run (under the owner's admin), not by anyone pressing Prepare. */
   scheduled: boolean;
+  /** M3: the Smart intake reading job a long official notice is read in, and the lead's own AI request allowance. */
+  importJobId: string | null; aiRequestLimit: number; createdBy: string;
 }
 const iso = (v: unknown) => (v instanceof Date ? v.toISOString() : String(v));
 const parse = <T>(v: unknown): T => (typeof v === "string" ? JSON.parse(v) : v) as T;
@@ -30,6 +32,8 @@ export function rowToPreparation(r: Record<string, unknown>): PreparationView {
     reason: (r.reason as string | null) ?? null, aiRequests: Number(r.ai_requests), sources: parse(r.sources ?? "[]"),
     day: iso(r.day).slice(0, 10), createdAt: iso(r.created_at), updatedAt: iso(r.updated_at),
     scheduled: (parse<Array<{ origin?: string }>>(r.history ?? "[]")[0]?.origin) === "SCHEDULE",
+    importJobId: (r.import_job_id as string | null | undefined) ?? null, aiRequestLimit: r.ai_request_limit == null ? PREPARE_LIMITS.requestsPerLead : Number(r.ai_request_limit),
+    createdBy: String(r.created_by),
   };
 }
 
@@ -43,6 +47,12 @@ const ev = (to: string, reason: string) => JSON.stringify({ at: new Date().toISO
 
 /** Frees interrupted runs and follows previews that were saved, discarded or have expired. Returns what it changed. */
 export async function recoverPreparations(): Promise<{ interrupted: number; used: number; discarded: number; expired: number }> {
+  // M3: a long notice's reading whose step was interrupted goes back to READING (its finished parts are kept in its
+  // reading job); read through to_jsonb so this runs unchanged on the M2 shape, where no row has a reading job.
+  await sql`
+    UPDATE discovery_lead_preparations p SET state = 'READING', lease_until = NULL, updated_at = now(),
+      history = p.history || jsonb_build_array(${ev("READING", "a reading step was interrupted: its lease ran out; the reading carries on later")}::jsonb)
+    WHERE p.state = 'PREPARING' AND p.lease_until < now() AND (to_jsonb(p.*) ->> 'import_job_id') IS NOT NULL`;
   const interrupted = await sql`
     WITH f AS (
       UPDATE discovery_lead_preparations SET state = 'FAILED', reason_code = 'INTERRUPTED', lease_until = NULL, updated_at = now(),

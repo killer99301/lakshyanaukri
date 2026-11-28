@@ -5,7 +5,8 @@
 //       the three portals' terms were reviewed on 28 Nov 2026 and none permits automatic fetching
 //   C2  the latest portal scan is authoritative for last dates (extension, removal, earlier date, later conflict,
 //       label missing once, link gone, two portals), with the date's age shown
-//   C3  automatic AI requests are paced per minute across instances; the admin's requests are counted, never held
+//   C3  automatic AI requests are paced per minute across instances (S4, 28 Nov 2026: the admin's requests are held
+//       under the same hard ceiling; tested in r4-s1-s4)
 //   C4  the owner alone sees the model and the key's last four characters (never the key)
 //   C5  the preparation wording says what is actually read
 //
@@ -37,8 +38,8 @@ expectChecks(S.C2, [
 ]);
 expectChecks(S.C3, [
   "C3a automatic requests are spaced by the gap, and counted",
-  "C3b automation stops at perMinute − keepForAdmin in the last minute; the admin's own requests are never held",
-  "C3c a pace counter that fails, or none on Vercel, means no automatic request (fails closed)",
+  "C3b automation stops at perMinute − keepForAdmin in the last minute; the admin's own requests still have room up to perMinute",
+  "C3c a pace counter that fails, or none on Vercel, means no request at all (fails closed; S4: the admin's too)",
   "C3d a real preparation's AI requests go out at least the gap apart",
 ]);
 expectChecks(S.C4, [
@@ -196,6 +197,7 @@ expectChecks(S.C5, ["C5 the preparation wording names what is read: official sit
 
   // ── C3 ──
   section(S.C3);
+  usage.usePaceStore(usage.memoryPaceStore); // the shared log's rules in this process (a local copy is otherwise unpaced)
   usage.resetMemoryPace();
   const t0 = Date.now();
   const a1 = await usage.paceAutomaticSend({ gapMs: 300 });
@@ -207,23 +209,27 @@ expectChecks(S.C5, ["C5 the preparation wording names what is read: official sit
   for (let i = 0; i < 10; i++) await usage.reserveAiRequest("assist", { store: usage.memoryStore, cap: 500 }); // the admin's own requests this minute
   const heldAuto = await usage.paceAutomaticSend({ gapMs: 0, maxWaitMs: 1_000, sleep: async () => {} });
   const adminStill = await usage.reserveAiRequest("assist", { store: usage.memoryStore, cap: 500 });
-  check("C3b automation stops at perMinute − keepForAdmin in the last minute; the admin's own requests are never held",
+  check("C3b automation stops at perMinute − keepForAdmin in the last minute; the admin's own requests still have room up to perMinute",
     usage.AI_PACE.perMinute - usage.AI_PACE.keepForAdmin === 10 && !heldAuto.ok && /per-minute limit/.test(heldAuto.ok ? "" : heldAuto.why) && adminStill.allowed, { heldAuto, adminStill });
-  usage.usePaceStore({ claimAuto: async () => { throw new Error("down"); }, count: async () => { throw new Error("down"); } });
+  usage.usePaceStore({ claim: async () => { throw new Error("down"); } });
   const failing = await usage.paceAutomaticSend();
   const adminWhenDown = await usage.reserveAiRequest("assist", { store: usage.memoryStore, cap: 500 });
   usage.usePaceStore(null);
-  process.env.VERCEL = "1";
+  process.env.VERCEL = "1"; // no Redis configured here: on Vercel that means no shared log
   const onVercelNoRedis = await usage.paceAutomaticSend();
+  const adminOnVercel = await usage.reserveAiRequest("assist", { store: usage.memoryStore, cap: 500 });
   delete process.env.VERCEL;
-  check("C3c a pace counter that fails, or none on Vercel, means no automatic request (fails closed)",
-    !failing.ok && !onVercelNoRedis.ok && /No shared AI pace counter/.test(onVercelNoRedis.ok ? "" : onVercelNoRedis.why) && adminWhenDown.allowed, { failing, onVercelNoRedis });
+  check("C3c a pace counter that fails, or none on Vercel, means no request at all (fails closed; S4: the admin's too)",
+    !failing.ok && !onVercelNoRedis.ok && /No shared AI pace counter/.test(onVercelNoRedis.ok ? "" : onVercelNoRedis.why) && !adminWhenDown.allowed && !adminOnVercel.allowed && !!adminWhenDown.why,
+    { failing, onVercelNoRedis, adminWhenDown, adminOnVercel });
+  usage.usePaceStore(usage.memoryPaceStore);
   usage.resetMemoryPace(); usage.resetMemoryUsage();
   const paced = await lead("SSC Paced Post Recruitment 2099", "https://ssc.gov.in/r4/paced-2099.html", true);
   ai = 0; sendTimes.length = 0;
   const p3 = await prep.prepareLead({ leadId: paced, adminId, manual: true, deps: { fetchSourceFn: fetchC1, aiFetch, apiKey: "test-key", sleep: async () => {}, gapMs: 0, pace: { gapMs: 250 } } });
   const gaps = sendTimes.slice(1).map((t, i) => t - sendTimes[i]);
   check("C3d a real preparation's AI requests go out at least the gap apart", p3.state === "READY" && sendTimes.length >= 2 && gaps.every((g) => g >= 200), { state: p3.state, gaps });
+  usage.usePaceStore(null);
 
   // ── C4 ──
   section(S.C4);
