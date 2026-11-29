@@ -125,16 +125,25 @@ function leadKey(c: DiscoveryCluster, kind: "NEW" | "UPDATE"): string {
   return `${kind}:${p.organizationId || "?"}:${notice}`;
 }
 
-/** The CMS jobs leads are matched against (also the listing-page Grab, G1). */
+/**
+ * The CMS jobs leads are matched against (also the listing-page Grab, G1): every job, archived ones included, each
+ * with its state (R5, 29 Nov 2026), so a lead shows whether its job is published, a draft or archived.
+ */
 export async function cmsJobs(): Promise<CmsJob[]> {
   const rows = await sql`
-    SELECT id, organization_id, organization_name, coalesce(title_text, identity->'title'->>'value', '') AS title,
-           identity->'notificationNumber'->>'value' AS notification_number,
-           CASE WHEN identity->>'recruitmentYear' ~ '^[0-9]{4}$' THEN (identity->>'recruitmentYear')::int END AS year
-    FROM recruitments WHERE draft_state <> 'ARCHIVED'`;
+    SELECT r.id, r.organization_id, r.organization_name, coalesce(r.title_text, r.identity->'title'->>'value', '') AS title,
+           r.identity->'notificationNumber'->>'value' AS notification_number,
+           CASE WHEN r.identity->>'recruitmentYear' ~ '^[0-9]{4}$' THEN (r.identity->>'recruitmentYear')::int END AS year,
+           r.draft_state, EXISTS (SELECT 1 FROM published_recruitments p WHERE p.recruitment_id = r.id) AS ever_published
+    FROM recruitments r`;
   return rows.map((r) => ({ id: String(r.id), organizationId: String(r.organization_id), organizationName: (r.organization_name as string | null) ?? null, title: String(r.title),
-    notificationNumber: (r.notification_number as string | null) ?? null, year: (r.year as number | null) ?? null }));
+    notificationNumber: (r.notification_number as string | null) ?? null, year: (r.year as number | null) ?? null,
+    state: String(r.draft_state) as CmsJob["state"], everPublished: r.ever_published === true }));
 }
+
+/** The matched job is archived (R5): the lead is shown with that state, never closed as a duplicate or linked by itself. */
+const matchedArchived = (match: { recruitmentId: string | null }, jobs: CmsJob[]) =>
+  !!match.recruitmentId && jobs.find((j) => j.id === match.recruitmentId)?.state === "ARCHIVED";
 
 /** Save one group as a lead (or as the lead it already is), with every place it was seen. */
 async function saveLead(c: DiscoveryCluster, kind: "NEW" | "UPDATE", jobs: CmsJob[], now: string, linksReady = false): Promise<CollectedLead> {
@@ -168,7 +177,8 @@ async function saveLead(c: DiscoveryCluster, kind: "NEW" | "UPDATE", jobs: CmsJo
       WHERE id = ${id}`;
   } else {
     // A new announcement the CMS already has (same notice number, same organisation) starts as a duplicate.
-    const dup = kind === "NEW" && match.kind === "DUPLICATE";
+    // R5: not when that job is archived: an archived job found again is for the admin to look at.
+    const dup = kind === "NEW" && match.kind === "DUPLICATE" && !matchedArchived(match, jobs);
     status = dup ? "DUPLICATE" : "NEW";
     const reason = dup ? `the CMS already has this job: ${match.candidates[0].title} (${match.reason})` : null;
     const rows = await sql`
@@ -220,7 +230,7 @@ async function saveLead(c: DiscoveryCluster, kind: "NEW" | "UPDATE", jobs: CmsJo
   }
   // D2: a proposal only with both kinds of evidence: the lead's organisation ID IS the job's, and so is the notice
   // number (the matcher's DUPLICATE). Never confirmed here; a rejected pair is never proposed again (links.ts).
-  if (linksReady && match.kind === "DUPLICATE" && match.recruitmentId) {
+  if (linksReady && match.kind === "DUPLICATE" && match.recruitmentId && !matchedArchived(match, jobs)) {
     const job = jobs.find((j) => j.id === match.recruitmentId);
     const sameOrganisationId = !!org && !!job && job.organizationId === org;
     const sameNotice = !!job && !!noticeKey(notice) && noticeKey(job.notificationNumber) === noticeKey(notice);

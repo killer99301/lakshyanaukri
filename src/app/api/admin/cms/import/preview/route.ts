@@ -73,6 +73,8 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       adminId: guard.adminId, mode, recruitmentId: String(form.get("recruitmentId") ?? "") || undefined,
       newJob: newJob ? { ...newJob, recruitmentYear: Number(newJob.recruitmentYear) } : undefined,
       sources, apiKey: process.env.GEMINI_API_KEY,
+      // R5: "Use prepared text without AI": read by code only, no AI request (pasted text only; checked there).
+      readMode: form.get("readMode") === "CODE_ONLY" ? "CODE_ONLY" : "AI",
       // D2: the lead Smart intake was opened from; the server checks it (never trusted as sent).
       leadId: String(form.get("leadId") ?? "") || null,
       // Within this route's 60 s: page batches not started by then are reported as not read.

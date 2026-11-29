@@ -9,6 +9,8 @@ import { useState } from "react";
 import { NON_RECRUITMENT_LABEL, type NonRecruitment } from "@/lib/cms/discovery/lead-facts";
 import Link from "next/link";
 import { C, PANEL, badge, inputStyle, labelStyle, quietBtn } from "./ui";
+import { JOB_STATE_LABEL, JOB_STATE_TONE, foundStatus } from "@/lib/cms/discovery/job-state";
+import type { CmsJobState } from "@/lib/cms/discovery/match";
 
 export interface FoundJob {
   title: string; url: string; kind: "NEW" | "UPDATE"; date?: string; official: boolean;
@@ -29,9 +31,26 @@ export interface FoundJob {
   nonRecruitment?: NonRecruitment;
   /** How it compares with the CMS's jobs, as the portal collector matches its leads. */
   match?: string; matchReason?: string | null;
-  maybe: Array<{ id: string; title: string; kind?: string; reason?: string }>;
+  maybe: Array<{ id: string; title: string; kind?: string; reason?: string; state?: CmsJobState }>;
   /** Like titles with another notice number: probably other recruitments. */
   differentNotice?: Array<{ id: string; title: string; reason: string }>;
+  /** R5: one recruitment as the page prints it, with the links under its heading. */
+  grouped?: boolean;
+  links?: Array<{ text: string; url: string; role: "DOCUMENT" | "APPLY" | "UPDATE" | "FORM" | "OTHER" }>;
+  /** What the page says has happened since (an extension, a corrigendum, a result): a possible update, never applied. */
+  updateSignals?: string[];
+  organizationFrom?: "TITLE" | "OFFICIAL_SITE";
+}
+
+const TONE = { green: C.green, amber: C.amber, muted: C.muted } as const;
+const ROLE_WORD: Record<NonNullable<FoundJob["links"]>[number]["role"], string> = { DOCUMENT: "notice", APPLY: "apply", UPDATE: "update", FORM: "form", OTHER: "link" };
+/** R5: the found item against the CMS in one badge: New, the matched job's state, or "Possible match". */
+export function StatusBadge({ f }: { f: Pick<FoundJob, "match" | "maybe" | "updateSignals"> }) {
+  const s = foundStatus(f);
+  if (s.status === "NEW") return <span data-found-status="NEW" style={badge(C.green)}>New — not in the CMS</span>;
+  if (s.status === "POSSIBLE") return <span data-found-status="POSSIBLE" style={badge(C.amber)}>Possible match — check</span>;
+  if (s.status === "IN_CMS") return <span data-found-status="IN_CMS" style={badge(C.muted)}>In the CMS</span>;
+  return <span data-found-status={s.status} style={badge(TONE[JOB_STATE_TONE[s.status]])}>In the CMS · {JOB_STATE_LABEL[s.status]}{s.possibleUpdate ? " · possible update" : ""}</span>;
 }
 
 const MATCH_WORDS: Record<string, string> = {
@@ -62,6 +81,7 @@ export function DiscoverPanel({ onPick }: { onPick: (job: FoundJob) => void }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [found, setFound] = useState<FoundJob[] | null>(null);
+  const [notJobs, setNotJobs] = useState(0);
 
   const search = async () => {
     setBusy(true);
@@ -72,6 +92,7 @@ export function DiscoverPanel({ onPick }: { onPick: (job: FoundJob) => void }) {
     setBusy(false);
     if (!res.ok) { setErr(d.error ?? `HTTP ${res.status}`); return; }
     setFound(d.found);
+    setNotJobs(Number(d.notJobs ?? 0));
   };
 
   if (!open) {
@@ -96,6 +117,7 @@ export function DiscoverPanel({ onPick }: { onPick: (job: FoundJob) => void }) {
       </div>
       {err && <div role="alert" style={{ color: C.red }}>{err}</div>}
       {found && found.length === 0 && <div style={{ color: C.muted }}>No recruitment links found on that page.</div>}
+      {notJobs > 0 && <div data-not-jobs={notJobs} style={{ color: C.muted }}>{notJobs} link{notJobs === 1 ? "" : "s"} naming no job (Apply, Corrigendum, a call letter…) under no recruitment on the page: not listed as jobs.</div>}
       {found && found.length > 0 && (
         <div style={{ display: "grid", gap: 6 }}>
           {found.map((f) => <FoundRow key={f.url} f={f} onPick={onPick} />)}
@@ -120,21 +142,23 @@ export function FoundRow({ f, onPick }: { f: FoundJob; onPick: (job: FoundJob) =
         : f.nonRecruitment
         ? <span data-non-recruitment={f.nonRecruitment} style={badge(C.muted)}>{NON_RECRUITMENT_LABEL[f.nonRecruitment]}</span>
         : <span style={badge(f.kind === "NEW" ? C.green : C.amber)}>{f.kind === "NEW" ? "Recruitment" : "Update"}</span>}
+      <StatusBadge f={f} />
       <div style={{ flex: "1 1 360px", minWidth: 0 }}>
         <a href={f.url} target="_blank" rel="noopener noreferrer" style={{ color: C.text, textDecoration: "none" }}>{f.title}</a>
         <div style={{ color: C.muted, fontSize: 11 }}>
           {new URL(f.url).host}{f.official ? " · the body's own site" : " · portal or news site: research only"}
           {f.organizationUnclear?.length ? ` · organisation unclear — held under ${f.organizationUnclear.length} CMS organisations (${unclearNames(f)}): none chosen`
-            : f.organizationName ? ` · ${f.organizationName}` : " · organisation not recognised"}{f.notificationNumber ? ` · notice ${f.notificationNumber}` : ""}
+            : f.organizationName ? ` · ${f.organizationName}${f.organizationFrom === "OFFICIAL_SITE" ? " (from its official site)" : ""}` : " · organisation not recognised"}{f.notificationNumber ? ` · notice ${f.notificationNumber}` : ""}
         </div>
         {(() => { const a = applicationsLine(f); return (
           <div data-found-applications={f.applications ?? "UNKNOWN"} style={{ color: a.tone === "warn" ? C.amber : C.muted, fontSize: 11 }}>{a.text}</div>
         ); })()}
         {(() => {
           const { headline, alike } = splitMaybe(f);
-          const jobLink = (m: { id: string; title: string; reason?: string }) => (
+          const jobLink = (m: { id: string; title: string; reason?: string; state?: CmsJobState }) => (
             <span key={m.id} style={{ marginRight: 8 }} title={m.reason}>
               <Link href={`/admin/cms/${m.id}`} style={{ color: C.accent }}>{m.title}</Link>
+              {m.state && <span data-job-state={m.state} style={{ color: TONE[JOB_STATE_TONE[m.state]] }}> [{JOB_STATE_LABEL[m.state]}]</span>}
               {" "}(<Link href={`/admin/cms/import?record=${m.id}&url=${encodeURIComponent(f.url)}`} style={{ color: C.accent }}>bring this into it</Link>)
             </span>
           );
@@ -148,6 +172,17 @@ export function FoundRow({ f, onPick }: { f: FoundJob; onPick: (job: FoundJob) =
                   </div>
                 )
                 : <div data-found-match="none" style={{ color: C.muted, fontSize: 11 }}>Not in the CMS: no job like it{f.matchReason && f.matchReason.includes("no job in the CMS yet") ? ` (${f.matchReason.split(";")[0]})` : ""}</div>}
+              {(f.updateSignals?.length ?? 0) > 0 && (
+                <div data-found-updates style={{ color: headline.length > 0 ? C.amber : C.muted, fontSize: 11 }}>
+                  {headline.length > 0 ? "Possible update to that job — the page says: " : "The page also says: "}{f.updateSignals!.join(" · ")}
+                </div>
+              )}
+              {(f.links?.length ?? 0) > 0 && (
+                <div data-found-links style={{ color: C.muted, fontSize: 11 }}>
+                  Under it on the page:{" "}
+                  {f.links!.slice(0, 8).map((l) => <span key={l.url} style={{ marginRight: 8 }}><a href={l.url} target="_blank" rel="noopener noreferrer" style={{ color: C.accent }}>{l.text}</a> ({ROLE_WORD[l.role]})</span>)}
+                </div>
+              )}
               {alike.length > 0 && (
                 <div data-found-alike style={{ color: C.muted, fontSize: 11 }}>Also alike, not the same job: {alike.map(jobLink)}</div>
               )}

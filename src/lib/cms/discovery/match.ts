@@ -16,13 +16,21 @@ import { similarJobs } from "@/lib/cms/importer/discover";
 
 export type MatchKind = "DUPLICATE" | "STRONG" | "POSSIBLE" | "NONE" | "UNRESOLVED";
 
-export interface CmsJob { id: string; organizationId: string; organizationName?: string | null; title: string; notificationNumber: string | null; year: number | null }
+/** A CMS job's own state (R5, 29 Nov 2026): shown beside every match, so the admin sees whether it is live, a draft or archived. */
+export type CmsJobState = "DRAFT" | "APPROVED" | "PUBLISHED" | "ARCHIVED";
+export interface CmsJob {
+  id: string; organizationId: string; organizationName?: string | null; title: string; notificationNumber: string | null; year: number | null;
+  /** Its draft state; archived jobs are matched too (R5), never hidden. */
+  state?: CmsJobState;
+  /** A public version exists (it may be open for editing, or archived after being live). */
+  everPublished?: boolean;
+}
 export interface LeadForMatch {
   organizationId: string | null; organizationName?: string | null; title: string; notificationNumber: string | null;
   /** A body the title names that has no ID here (the listing finder's common bodies): its like-titled jobs of other bodies are not suggested. */
   namedBody?: string | null;
 }
-export interface MatchCandidate { id: string; title: string; kind: Exclude<MatchKind, "NONE" | "UNRESOLVED">; reason: string }
+export interface MatchCandidate { id: string; title: string; kind: Exclude<MatchKind, "NONE" | "UNRESOLVED">; reason: string; /** The job's CMS state when it was matched (R5). */ state?: CmsJobState }
 export interface LeadMatch {
   kind: MatchKind; recruitmentId: string | null; reason: string | null; confidence: number | null; candidates: MatchCandidate[];
   /** Jobs with a like title but another notice number: shown apart, never a candidate (listing finder, 10 Nov). */
@@ -259,13 +267,19 @@ export function matchLead(lead: LeadForMatch, jobs: CmsJob[]): LeadMatch {
         ? (sameOrg ? (year ? `same organisation and year (${year}), but ${exam?.why ?? "the exam is not confirmed"}` : "same organisation and the titles agree, but no year to confirm it") : "the titles agree, but this job is another organisation's")
         : "the titles agree; the lead's organisation was not recognised" });
   }
-  candidates.sort((a, b) => RANK[b.kind] - RANK[a.kind]);
+  // R5: every candidate says its job's state. An archived job is matched like any other, but where a job that is not
+  // archived matches as well, that one comes first and the archived one is no tie (a job re-made after its old copy
+  // was archived is the job now).
+  const stateOf = new Map(jobs.map((j) => [j.id, j.state]));
+  for (const c of candidates) { const st = stateOf.get(c.id); if (st) c.state = st; }
+  const archived = (c: MatchCandidate) => c.state === "ARCHIVED";
+  candidates.sort((a, b) => RANK[b.kind] - RANK[a.kind] || Number(archived(a)) - Number(archived(b)));
   const apart = differentNotice.length ? { differentNotice: differentNotice.slice(0, 3) } : {};
   const top = candidates.slice(0, 5);
   const best = top[0];
   if (!best) return { kind: lead.organizationId ? "NONE" : "UNRESOLVED", recruitmentId: null, reason: lead.organizationId ? null : "organisation not recognised; no CMS job like it", confidence: null, candidates: [], ...apart };
   // Two different jobs both "strong" or both "duplicate": none is chosen, the admin decides.
-  const tied = top.filter((c) => c.kind === best.kind && c.id !== best.id);
+  const tied = top.filter((c) => c.kind === best.kind && c.id !== best.id && (archived(best) || !archived(c)));
   if (tied.length > 0 && best.kind !== "POSSIBLE") {
     return { kind: "POSSIBLE", recruitmentId: null, reason: `${tied.length + 1} CMS jobs match as well as each other — choose the right one`, confidence: CONFIDENCE.POSSIBLE, candidates: top, ...apart };
   }

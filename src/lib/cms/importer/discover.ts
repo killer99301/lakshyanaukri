@@ -25,6 +25,9 @@ import { fetchListing, type FetchOne } from "@/lib/cms/importer/listing-fetch";
 import { hostOf } from "@/lib/cms/importer/trusted-domains";
 import { TRUSTED_DOMAINS } from "@/lib/cms/importer/trusted-domains";
 import { linkFlags } from "@/lib/cms/importer/links";
+import { authorityOrganisationOf, headingFor, headingsOf, isGenericLinkText, linkRole, stripComments, type ListingHeading } from "@/lib/cms/discovery/listing-context";
+import { cleanTitle } from "@/lib/cms/discovery/link-rules";
+import type { CmsJobState } from "@/lib/cms/discovery/match";
 
 export const MAX_FOUND = 60;
 
@@ -62,13 +65,24 @@ export interface FoundJob {
   /** How it compares with the CMS's jobs, as the collector would match it. */
   match: MatchKind;
   matchReason: string | null;
-  /** Jobs in the CMS this may already be, strongest first, each with why. */
-  maybe: Array<{ id: string; title: string; kind?: string; reason?: string }>;
+  /** Jobs in the CMS this may already be, strongest first, each with why and its CMS state (R5). */
+  maybe: Array<{ id: string; title: string; kind?: string; reason?: string; state?: CmsJobState }>;
+  /**
+   * R5: the recruitment as the page prints it (a heading with its advertisement number), with the links printed
+   * under it (its notice, Apply, corrigendum, results…), instead of one job per link.
+   */
+  grouped?: true;
+  links?: Array<{ text: string; url: string; role: ReturnType<typeof linkRole> }>;
+  /** What the page says has happened since (an extension, a corrigendum, a result): a possible update, never applied. */
+  updateSignals?: string[];
+  /** Where the organisation came from: the title, or the official site the page is on (R5). */
+  organizationFrom?: "TITLE" | "OFFICIAL_SITE";
   /** Jobs with a like title but another notice number: probably other recruitments, shown apart. */
   differentNotice?: Array<{ id: string; title: string; reason: string }>;
 }
 
-export interface DiscoverResult { ok: true; page: string; found: FoundJob[] }
+/** notJobs (R5): links that name no job (Apply, English, Corrigendum…) and sit under no recruitment heading: not shown as jobs. */
+export interface DiscoverResult { ok: true; page: string; found: FoundJob[]; notJobs?: number }
 export type DiscoverOutcome = DiscoverResult | { ok: false; error: string };
 
 // robotsAllows lives in robots.ts (shared with the listing fetch, C6) and is re-exported here.
@@ -236,7 +250,16 @@ export async function discoverFromPage(opts: {
   const seen = new Set<string>();
   const found: FoundJob[] = [];
   const jobs: CmsJob[] = opts.jobs.map((j) => ({ organizationId: "", organizationName: null, notificationNumber: null, year: null, ...j }));
-  for (const link of extractLinks(got.bytes.toString("utf8"), got.finalUrl)) {
+  // R5: what a visitor sees (no commented-out links), its recruitment headings, and the organisation its site is.
+  const html = stripComments(got.bytes.toString("utf8"));
+  const heads = headingsOf(html);
+  const pageHost = hostOf(got.finalUrl);
+  const siteOrg = authorityOrganisationOf(pageHost);
+  const groups = new Map<ListingHeading, FoundJob>();
+  let notJobs = 0;
+  const orgOfSite = (): { id: string; name: string } | null => siteOrg
+    ? { id: siteOrg, name: jobs.find((j) => j.organizationId === siteOrg)?.organizationName ?? ORG_NAMES[siteOrg] ?? siteOrg.toUpperCase() } : null;
+  for (const link of extractLinks(html, got.finalUrl, { minText: 4 })) {
     // Past the display limit the page is still read for the last dates of links already found (C2), nothing else.
     const full = found.length >= MAX_FOUND;
     let href: URL;
@@ -247,6 +270,29 @@ export async function discoverFromPage(opts: {
     if (key === got.finalUrl) continue;
     // The collector's own rules (Stage 1): menus, courses and links with no recruitment or update wording are not leads.
     const verdict = classifyLink(link.text, link.href);
+    // R5: a link that names no job of its own belongs to the recruitment printed above it, when the page prints one;
+    // so does an update link (a result, a corrigendum) under a numbered heading. Without a heading such a link is no job.
+    const generic = isGenericLinkText(link.text);
+    const head = link.at !== undefined ? headingFor(heads, link.at, html) : null;
+    const belongs = !!head && ((generic && (!("skip" in verdict) || /\.pdf/i.test(key) || /\bapply\b/i.test(link.text)))
+      || (!!head.notice && !("skip" in verdict) && verdict.kind === "UPDATE"));
+    if (head && belongs) {
+      let job = groups.get(head);
+      if (!job) {
+        if (full) continue;
+        job = groupJob(head, jobs, orgOfSite(), officialHost(pageHost), today);
+        groups.set(head, job);
+        found.push(job);
+      }
+      const role = linkRole(link.text, key);
+      const links = job.links!;
+      if (!links.some((l) => l.url === key)) links.push({ text: cleanTitle(link.text).slice(0, 120), url: key, role });
+      // The job's own address: its notice where the page links one, else the first link under it.
+      if (!job.url || (role === "DOCUMENT" && links.find((l) => l.url === job!.url)?.role !== "DOCUMENT")) job.url = key;
+      if (role === "UPDATE") job.updateSignals = [...new Set([...(job.updateSignals ?? []), cleanTitle(link.text).slice(0, 120)])];
+      continue;
+    }
+    if (generic && !("skip" in verdict)) { notJobs++; continue; }
     if ("skip" in verdict) continue;
     // Every row a link is printed on is read on its own (the first is the one shown); none lends another its date.
     linkRows.set(key, [...(linkRows.get(key) ?? []), { linkText: link.text, after: link.after, afterEnds: link.afterEnds }]);
@@ -256,7 +302,10 @@ export async function discoverFromPage(opts: {
     const host = hostOf(key);
     // The organisation from the title only (the leading part, not a table row's cells): the CMS's own
     // organisations first, so a lead carries the ID its jobs use; then the registry, as the collector reads it.
-    const org = recogniseOrganisation(title, jobs);
+    const recognised = recogniseOrganisation(title, jobs);
+    // R5: a link on the official site of one organisation, whose title names no body, is that organisation's.
+    const site = !recognised.organizationId && hostOf(key) === pageHost ? orgOfSite() : null;
+    const org = site ? { ...recognised, organizationId: site.id, organizationName: site.name, how: "CMS" as const } : recognised;
     const orgId = org.organizationId;
     const orgName = org.organizationName;
     const unclear = org.unclear;
@@ -284,8 +333,9 @@ export async function discoverFromPage(opts: {
       ...(notice ? { notificationNumber: notice } : {}),
       match: match.kind,
       matchReason: match.kind === "UNRESOLVED" && common ? `${common} has no job in the CMS yet; no CMS job like it` : match.reason,
-      maybe: match.candidates.map((c) => ({ id: c.id, title: c.title, kind: c.kind, reason: c.reason })),
+      maybe: match.candidates.map((c) => ({ id: c.id, title: c.title, kind: c.kind, reason: c.reason, ...(c.state ? { state: c.state } : {}) })),
       ...(match.differentNotice?.length ? { differentNotice: match.differentNotice } : {}),
+      ...(orgId ? { organizationFrom: site ? "OFFICIAL_SITE" as const : "TITLE" as const } : {}),
     });
   }
   // The shown row's date is its own (borrowing fix, 22 Nov 2026), and the portal collector reads it the same way:
@@ -302,5 +352,41 @@ export async function discoverFromPage(opts: {
     if (r.state === "CONFLICT") f.lastDateConflict = r.dates;
     if (r.state === "AMBIGUOUS" && r.dates.length) f.lastDateAmbiguous = r.dates;
   }
-  return { ok: true, page: got.finalUrl, found };
+  return { ok: true, page: got.finalUrl, found, ...(notJobs ? { notJobs } : {}) };
+}
+
+/**
+ * One recruitment as a page prints it (R5): its heading's title, its labelled number, the organisation the title
+ * names (else the official site's), its labelled last date, and the CMS job it is, with that job's state.
+ */
+function groupJob(head: ListingHeading, jobs: CmsJob[], site: { id: string; name: string } | null, official: boolean, today: string): FoundJob {
+  const title = cleanTitle(head.title).slice(0, 200);
+  const recognised = recogniseOrganisation(title, jobs);
+  // The site's own organisation when the heading gives no organisation ID (it names none, or names one by name only):
+  // every recruitment on one organisation's official site is that organisation's.
+  const fromSite = !recognised.organizationId && !!site;
+  const orgId = fromSite ? site!.id : recognised.organizationId;
+  const orgName = fromSite ? site!.name : recognised.organizationName;
+  const match = matchLead({ organizationId: orgId, organizationName: orgId ? orgName : null, title, notificationNumber: head.notice, namedBody: fromSite ? null : recognised.namedBody }, jobs);
+  // "Last date to apply : 02-12-2026" printed in the card's own header is a labelled last date.
+  const lastDate = labelledLastDate(head.headerText.replace(/\blast\s+date\s+(?:to|for)\s+(?:apply|application|submission|registration)(?:\s+online)?\b/gi, "Last Date"));
+  const verdict = classifyLink(title);
+  const not = nonRecruitment(title);
+  return {
+    title, url: "", kind: /^\s*(?:recruitment|engagement|appointment|selection|filling\s+up)\s+(?:of|for|to)\b/i.test(title) || "skip" in verdict ? "NEW" : verdict.kind,
+    grouped: true, links: [],
+    ...(head.status ? { updateSignals: [head.status] } : {}),
+    ...(lastDate ? { lastDate, date: lastDate } : {}),
+    applications: lastDate ? (lastDate < today ? "LAST_DATE_PASSED" : "OPEN") : "UNKNOWN",
+    official,
+    ...(isEligibilityExam(title) ? { eligibilityExam: true as const } : {}),
+    ...(not ? { nonRecruitment: not } : {}),
+    ...(orgId ? { organizationId: orgId, organizationFrom: fromSite ? "OFFICIAL_SITE" as const : "TITLE" as const } : {}),
+    ...(orgName ? { organizationName: orgName } : {}),
+    ...(recognised.unclear && !fromSite ? { organizationUnclear: recognised.unclear.slice(0, 3), ...(recognised.unclearIds ? { organizationUnclearIds: recognised.unclearIds.slice(0, 3) } : {}) } : {}),
+    ...(head.notice ? { notificationNumber: head.notice } : {}),
+    match: match.kind, matchReason: match.reason,
+    maybe: match.candidates.map((c) => ({ id: c.id, title: c.title, kind: c.kind, reason: c.reason, ...(c.state ? { state: c.state } : {}) })),
+    ...(match.differentNotice?.length ? { differentNotice: match.differentNotice } : {}),
+  };
 }

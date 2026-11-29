@@ -14,6 +14,7 @@ import { preparationsForLeads, type PreparationView } from "@/lib/cms/discovery/
 import { eligibility, type Eligibility } from "@/lib/cms/discovery/prepare-rules";
 import { mayFetchHost } from "@/lib/cms/discovery/fetch-policy";
 import { handoffUrls } from "@/app/admin/cms/discovery/lead-view";
+import type { CmsJobState } from "@/lib/cms/discovery/match";
 
 export const LEAD_STATUSES = ["NEW", "PROCESSING", "READY_FOR_REVIEW", "NEEDS_SOURCE", "NEEDS_CORRECTION", "DUPLICATE", "DISMISSED"] as const;
 export type LeadStatus = (typeof LEAD_STATUSES)[number];
@@ -41,7 +42,11 @@ export interface Lead {
   /** C1: a lead with no organisation ID whose title fits several CMS organisations equally: all of them, none chosen. */
   organizationUnclear?: Array<{ id: string; name: string }> | null;
   status: LeadStatus; statusReason: string | null; notes: string | null;
-  match: { kind: string; recruitmentId: string | null; reason: string | null; confidence: number | null; candidates: Array<{ id: string; title: string; kind: string; reason: string }> };
+  match: { kind: string; recruitmentId: string | null; reason: string | null; confidence: number | null;
+    /** Each candidate's CMS state as it is NOW (R5), read when the inbox is shown, never the state stored with the match. */
+    candidates: Array<{ id: string; title: string; kind: string; reason: string; state?: CmsJobState | "DELETED" }>;
+    /** The state of the job the match names when it is not among the candidates (R5). */
+    chosenState?: CmsJobState };
   relatedLeads: Array<{ leadId: string; reason: string }>;
   firstSeenAt: string; lastSeenAt: string; seenRuns: number;
   sources: LeadSource[];
@@ -94,6 +99,19 @@ export async function listLeads(filter: { status?: LeadStatus; kind?: "NEW" | "U
       ...rowDateOf((s.nearby_date as string | null) ?? null), current: s.is_current !== false, official: !!s.official,
       firstSeenAt: iso(s.first_seen_at), lastSeenAt: iso(s.last_seen_at), seenRuns: Number(s.seen_runs) })),
   })) as Lead[];
+  // R5: every matched job's state as it is now (published, a draft, approved, archived), so the inbox says it.
+  const jobIds = [...new Set(out.flatMap((l) => [...l.match.candidates.map((c) => c.id), ...(l.match.recruitmentId ? [l.match.recruitmentId] : [])]))].filter((id) => UUID.test(id));
+  if (jobIds.length) {
+    const states = new Map((await sql`SELECT id, draft_state FROM recruitments WHERE id = ANY(${jobIds}::uuid[])`).map((r) => [String(r.id), String(r.draft_state) as CmsJobState]));
+    for (const l of out) {
+      l.match.candidates = l.match.candidates.map((c) => ({ ...c, state: states.get(c.id) ?? "DELETED" }));
+      if (l.match.recruitmentId && !l.match.candidates.some((c) => c.id === l.match.recruitmentId)) {
+        // A job the admin chose (a duplicate of it) that was never a candidate: its state is still said.
+        const st = states.get(l.match.recruitmentId);
+        if (st) l.match.chosenState = st;
+      }
+    }
+  }
   // C1: a lead saved without an organisation ID may name a body the CMS holds under several IDs. Read against the
   // CMS's organisations as they are now: all of them are shown, and none is chosen.
   const unread = out.filter((l) => !l.organizationId);

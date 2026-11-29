@@ -52,6 +52,8 @@ export interface ExtractedLink {
    */
   afterEnds?: "ROW_END" | "NEXT_LINK" | "LIMIT";
   pdfUrl?: string;       // PDF URL (href itself or adjacent href ending in .pdf)
+  /** Where the link starts in the HTML it was read from (R5: which heading of the page it is under). */
+  at?: number;
 }
 
 // ─── HTML helpers ─────────────────────────────────────────────
@@ -102,7 +104,9 @@ function extractDateFromContext(context: string): string | undefined {
  * Extract all meaningful <a href> links from the HTML.
  * Resolves relative URLs against the page base URL.
  */
-export function extractLinks(html: string, baseUrl: string): ExtractedLink[] {
+/** minText: the shortest link text read (8 by default; the listing reader asks for 4, so a notice linked as "Hindi" or "English" is seen). */
+export function extractLinks(html: string, baseUrl: string, opts: { minText?: number } = {}): ExtractedLink[] {
+  const minText = opts.minText ?? 8;
   const results: ExtractedLink[] = [];
   const re = /<a\b([^>]*)>([\s\S]*?)<\/a>/gi;
   let m: RegExpExecArray | null;
@@ -121,7 +125,7 @@ export function extractLinks(html: string, baseUrl: string): ExtractedLink[] {
     const href = resolveUrl(rawHref, baseUrl);
     const text = stripTags(inner).trim().replace(/\s+/g, " ");
 
-    if (!text || text.length < 8 || text.length > 350) continue;
+    if (!text || text.length < minText || text.length > 350) continue;
 
     const pdfUrl = href.toLowerCase().includes(".pdf") ? href : undefined;
 
@@ -136,7 +140,7 @@ export function extractLinks(html: string, baseUrl: string): ExtractedLink[] {
     const afterEnds: ExtractedLink["afterEnds"] = end >= 0 ? (/^<a\b/i.test(rest.slice(end)) ? "NEXT_LINK" : "ROW_END")
       : m.index + m[0].length + 400 >= html.length ? "ROW_END" : "LIMIT";
 
-    results.push({ text, href, nearbyDate, pdfUrl, ...(after ? { after, afterEnds } : {}) });
+    results.push({ text, href, nearbyDate, pdfUrl, ...(after ? { after, afterEnds } : {}), at: m.index });
   }
 
   return results;

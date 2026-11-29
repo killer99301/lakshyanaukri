@@ -230,8 +230,17 @@ export async function previewImport(opts: {
   leadId?: string | null;
   /** D3: this preview is a lead's automatic preparation (prepare.ts), marked so in its meta. */
   prepared?: { preparationId: string } | null;
+  /**
+   * R5: "CODE_ONLY" reads prepared text (a GPT answer, labelled notes, tables) by code alone: no AI request is made,
+   * whatever key is configured. Pasted text only. "AI" (the default) is the usual reading.
+   */
+  readMode?: "AI" | "CODE_ONLY";
 }) {
   if (opts.sources.length === 0) throw new ImportInputError("Add at least one source");
+  if (opts.readMode === "CODE_ONLY") {
+    if (opts.sources.some((s) => s.method !== "paste")) throw new ImportInputError("Reading without AI takes pasted text only: remove the file or address source, or read with AI");
+    opts = { ...opts, apiKey: undefined };
+  }
   if (opts.sources.length > MAX_SOURCES) throw new ImportInputError(`At most ${MAX_SOURCES} sources in one import`);
   const { record, organizationId, subject, basis } = await resolveTarget(opts);
   const lead = await leadForPreview(opts.leadId, opts.mode);
@@ -251,7 +260,20 @@ export async function previewImport(opts: {
     throw new ImportInputError(`No source could be read, so there is nothing to import: ${unavailable.map((u) => `${u.url} (${u.reason})`).join("; ")}. `
       + "Download the notice and upload it, or copy its text and paste it.");
   }
+  if (opts.readMode === "CODE_ONLY") for (const r of read) relabelCodeOnly(r.reading);
   return assemblePreview({ ...opts, record, organizationId, basis, read, unavailable, aiFetch: paced.fetch, aiStats: paced.stats, lead, prepared: opts.prepared ?? null });
+}
+
+/** What a part not read says when the admin chose to read by code only (R5): their choice, not a missing setting. */
+export const CODE_ONLY_REASON = "not read by AI: you chose to read the prepared text by code only";
+/** Every "AI extraction not configured" in a code-only reading says why instead (it is the admin's choice). */
+function relabelCodeOnly(o: unknown): void {
+  if (!o || typeof o !== "object") return;
+  for (const [k, v] of Object.entries(o as Record<string, unknown>)) {
+    if (typeof v === "string" && v.includes("AI extraction not configured")) (o as Record<string, unknown>)[k] = v.split("AI extraction not configured").join(CODE_ONLY_REASON);
+    else if (Array.isArray(v)) v.forEach((x, i) => { if (typeof x === "string" && x.includes("AI extraction not configured")) v[i] = x.split("AI extraction not configured").join(CODE_ONLY_REASON); else relabelCodeOnly(x); });
+    else if (v && typeof v === "object") relabelCodeOnly(v);
+  }
 }
 
 /**
@@ -330,6 +352,8 @@ export async function assemblePreview(opts: {
   lead?: LeadProvenance | null;
   /** D3: an automatic preparation's preview. */
   prepared?: { preparationId: string } | null;
+  /** R5: read by code only, as the admin chose (recorded in the meta, said in the review). */
+  readMode?: "AI" | "CODE_ONLY";
 }) {
   const { record, organizationId, read } = opts;
   const paced = { fetch: opts.aiFetch, stats: opts.aiStats ?? { sent: 0, retried: 0, failed: 0 } };
@@ -706,6 +730,8 @@ export async function assemblePreview(opts: {
       duplicates,
       ...(opts.unavailable?.length ? { unavailable: opts.unavailable } : {}),
       aiRequests: { ...paced.stats },
+      // R5: the admin chose to read prepared text by code only: no AI request was made for this preview.
+      ...(opts.readMode === "CODE_ONLY" ? { readBy: "CODE" as const } : {}),
       // Vacancy figures held rather than offered (I5). Counted here, on the server, so a preview holding only them
       // can still be saved as a draft (G1): its figures then wait in the job's vacancy editor, added only from there.
       heldTables: sources.reduce((n, s) => n + heldTablesOf(tableNotes.get(s.retrieval.id) ?? null, s.summary as unknown as Parameters<typeof heldTablesOf>[1]).length, 0),

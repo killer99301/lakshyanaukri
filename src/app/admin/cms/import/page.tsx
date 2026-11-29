@@ -56,7 +56,7 @@ interface SourceMeta {
 }
 interface Preview {
   importId: string;
-  proposal: { items: Item[]; replacedInImport: Array<{ fieldPath: string; value: unknown; by: string }>; warnings?: string[]; lnUpdate?: UpdateSummary; meta: { sources: SourceMeta[]; duplicates: Array<{ id: string; title: string; reason: string }>; aiRequests?: { sent: number; retried: number; failed: number } } };
+  proposal: { items: Item[]; replacedInImport: Array<{ fieldPath: string; value: unknown; by: string }>; warnings?: string[]; lnUpdate?: UpdateSummary; meta: { sources: SourceMeta[]; duplicates: Array<{ id: string; title: string; reason: string }>; aiRequests?: { sent: number; retried: number; failed: number }; readBy?: "CODE" } };
 }
 
 const KIND_LABELS: Record<Kind, string> = {
@@ -228,6 +228,8 @@ function Importer() {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
+  /** R5: "Use prepared text without AI": pasted text read by code only, no AI request. */
+  const [codeOnly, setCodeOnly] = useState(false);
   const [ticked, setTicked] = useState<Set<string>>(new Set());
   const [confirmVerified, setConfirmVerified] = useState(false);
   // An LN Update opens in the grouped Update review (CMS 2.0 R1); the classic review stays one click away.
@@ -334,6 +336,8 @@ function Importer() {
       setErr(`Source ${incomplete + 1}: ${ATTESTATION_NOT_SENT}`);
       return;
     }
+    const allPasted = used.every((s) => s.method === "paste");
+    if (codeOnly && !allPasted) { setErr("Reading without AI takes pasted text only: remove the file or address source, or untick “Use prepared text without AI”. Nothing was sent."); return; }
     if (used.some(isPdf) && used.every((s) => isPdf(s) || s.method === "paste")) { await startReading(used); return; }
     if (used.some((s) => s.method === "upload" && s.file && s.file.size > 4 * 1024 * 1024)) {
       setErr("A PDF over 4 MB is read as a long reading, which takes PDFs and pasted text. Remove the address or image source here, and bring it into the same job afterwards.");
@@ -362,6 +366,7 @@ function Importer() {
     f.set("sources", JSON.stringify(list));
     // D2: the lead Smart intake was opened from; the server checks it before recording it on the import.
     if (leadId) f.set("leadId", leadId);
+    if (codeOnly && allPasted) f.set("readMode", "CODE_ONLY");
     const res = await fetch("/api/admin/cms/import/preview", { method: "POST", body: f });
     const d = await res.json().catch(() => ({}));
     setBusy(false);
@@ -501,6 +506,11 @@ function Importer() {
               {sources.length < 4 && <button onClick={() => setSources((all) => [...all, newSource("OFFICIAL_PAGE", "url")])} style={quietBtn}>+ Add a source</button>}
               <button onClick={() => { void makePreview(); }} disabled={busy || sources.length === 0} style={{ ...primaryBtn, opacity: busy ? 0.6 : 1 }}>{busy && !preview ? "Reading the sources…" : "Read and fill the job →"}</button>
             </div>
+            {/* R5: for text already prepared (a GPT answer, labelled notes, tables): code reads it, the AI is not asked. */}
+            <label data-code-only style={{ display: "flex", gap: 6, alignItems: "flex-start", fontSize: 12, color: C.muted, lineHeight: 1.5 }}>
+              <input type="checkbox" checked={codeOnly} disabled={!sources.every((s) => s.method === "paste")} onChange={(e) => setCodeOnly(e.target.checked)} />
+              <span>Use prepared text without AI: code reads its labelled lines (“Last date: …”, “Application fee: …”) and tables; no AI request is made. Pasted text only. What the text does not state is left for you.</span>
+            </label>
             <div data-import-retention style={{ fontSize: 11, color: C.muted, lineHeight: 1.5 }}>
               Kept with the job: the text of each source, its fingerprint (SHA-256), size, pages and address. Not kept: the original PDF or image, so keep your own copy.
             </div>
@@ -541,6 +551,7 @@ function Importer() {
               items={items}
               sources={preview.proposal.meta.sources}
               aiRequests={preview.proposal.meta.aiRequests}
+              readByCode={preview.proposal.meta.readBy === "CODE"}
               warnings={preview.proposal.warnings ?? []}
               replaced={preview.proposal.replacedInImport}
               ticked={ticked}

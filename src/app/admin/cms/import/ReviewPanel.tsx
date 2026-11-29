@@ -100,6 +100,8 @@ export function ReviewPanel(props: {
   sources: ReviewSource[];
   /** The AI requests this preview made (resends included). */
   aiRequests?: { sent: number; retried: number; failed: number };
+  /** R5: read by code only, as the admin chose: no AI request was made. */
+  readByCode?: boolean;
   warnings: string[];
   replaced: Array<{ fieldPath: string; value: unknown; by: string }>;
   ticked: Set<string>;
@@ -319,6 +321,9 @@ export function ReviewPanel(props: {
               })()}
             </div>
           ))}
+          {props.readByCode && (
+            <div data-read-by-code>Read by code only, as you chose: no AI request was made. Only labelled lines and tables were read; what they do not state is left for you.</div>
+          )}
           {props.aiRequests && props.aiRequests.sent > 0 && (
             <div data-ai-requests>AI requests for this preview: {props.aiRequests.sent}{props.aiRequests.retried ? ` (${props.aiRequests.retried} resent after a refusal for load)` : ""}, each counted against the daily allowance.</div>
           )}

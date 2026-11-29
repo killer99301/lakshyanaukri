@@ -9,6 +9,13 @@ import type { Lead } from "@/lib/cms/discovery/repository";
 import { C, badge, inputStyle, quietBtn } from "../import/ui";
 import { LINK_KIND_LABEL, LINK_ORIGIN_LABEL, STATUS_LABEL, attention, checkUpdatesHref, classify, deadline, handoffUrls, intakeHref, safeHref, updateType, type Tone, unclearList } from "./lead-view";
 import type { LeadLink } from "@/lib/cms/discovery/links";
+import { JOB_STATE_LABEL, JOB_STATE_TONE } from "@/lib/cms/discovery/job-state";
+
+const STATE_TONE = { green: C.green, amber: C.amber, muted: C.muted } as const;
+/** R5: the matched CMS job's state as it is now: Published, Draft, Approved or Archived. */
+function JobState({ state }: { state?: keyof typeof JOB_STATE_LABEL }) {
+  return state ? <span data-job-state={state} style={badge(STATE_TONE[JOB_STATE_TONE[state]])}>{JOB_STATE_LABEL[state]}</span> : null;
+}
 
 export type ReviewAction = "READY_FOR_REVIEW" | "NEEDS_SOURCE" | "NEEDS_CORRECTION" | "DUPLICATE" | "DISMISS" | "REOPEN" | "CONFIRM_LINK" | "REJECT_LINK" | "REVIVE_LINK" | "PREPARE";
 const TONE: Record<Tone, string> = { green: C.green, amber: C.amber, red: C.red, muted: C.muted, accent: C.accent };
@@ -67,7 +74,7 @@ export function LeadCard({ lead, busy, onAction }: {
 
       {linked && (
         <div data-lead-linked style={{ color: lead.match.kind === "DUPLICATE" ? C.muted : C.accent }}>
-          {lead.kind === "UPDATE" ? "About the CMS job" : lead.match.kind === "DUPLICATE" ? "Already in the CMS" : "Matches"}: <Link href={`/admin/cms/${linked.id}`} style={{ color: C.accent }}>{linked.title}</Link> — {lead.match.reason}
+          {lead.kind === "UPDATE" ? "About the CMS job" : lead.match.kind === "DUPLICATE" ? "Already in the CMS" : "Matches"}: <Link href={`/admin/cms/${linked.id}`} style={{ color: C.accent }}>{linked.title}</Link> <JobState state={linked.state} /> — {lead.match.reason}
         </div>
       )}
       {lead.match.kind === "POSSIBLE" && lead.match.candidates.length > 0 && (
@@ -75,7 +82,7 @@ export function LeadCard({ lead, busy, onAction }: {
           <div>May be one of these CMS jobs. Nothing is merged: choose the job before bringing the lead into it.</div>
           {lead.match.candidates.map((c) => (
             <div key={c.id} style={{ paddingLeft: 10 }}>
-              <Link href={`/admin/cms/${c.id}`} style={{ color: C.accent }}>{c.title}</Link> <span style={{ color: C.muted }}>({c.reason})</span>{" "}
+              <Link href={`/admin/cms/${c.id}`} style={{ color: C.accent }}>{c.title}</Link> <JobState state={c.state} /> <span style={{ color: C.muted }}>({c.reason})</span>{" "}
               <Link href={intakeHref(lead, c.id)} data-review-against={c.id} style={{ color: C.accent }}>This is the job — review the lead against it</Link>
             </div>
           ))}
