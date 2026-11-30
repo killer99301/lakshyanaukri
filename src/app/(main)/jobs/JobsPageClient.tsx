@@ -12,30 +12,36 @@ import { MarketplaceJobCard } from "@/components/jobs/MarketplaceJobCard";
 import { JobsRightSidebar, SIDEBAR_ORGANIZATIONS, type QuickLinkKind } from "@/components/jobs/JobsRightSidebar";
 import { JobsPagination } from "@/components/jobs/JobsPagination";
 import { EligibilityPromo } from "@/components/jobs/EligibilityPromo";
-import { searchOpportunities, closestMatches, spellingSuggestion, textSearch, getDefaultFilterState, jobsUrlState, inGovScope, GOV_SCOPE_LABELS, SortOption, type GovScope } from "@/lib/filters";
+import { searchOpportunities, closestMatches, spellingSuggestion, textSearch, getDefaultFilterState, jobsUrlState, inGovScope, isNationwide, GOV_SCOPE_LABELS, SortOption, type GovScope } from "@/lib/filters";
+import { JOBS_PER_PAGE, jobsPageHref } from "@/lib/jobs-pages";
 import type { Opportunity, FilterState } from "@/types";
 import { PageReveal } from "@/components/common/motion/PageReveal";
 import { AmbientBackground } from "@/components/common/motion/AmbientBackground";
 import { useIndiaNow } from "@/lib/india-today";
 
-const ITEMS_PER_PAGE = 10;
+const ITEMS_PER_PAGE = JOBS_PER_PAGE;
 
-/** ?page=3 → 3. Anything that is not a whole number from 1 up is page 1. */
-function pageFromParams(params: { get(name: string): string | null }): number {
+/** ?page=3 → 3. No ?page, or anything that is not a whole number from 1 up, is null. */
+function pageFromParams(params: { get(name: string): string | null }): number | null {
   const raw = params.get("page") ?? "";
   const n = Number(raw);
-  return /^\d{1,4}$/.test(raw) && n >= 1 ? n : 1;
+  return /^\d{1,4}$/.test(raw) && n >= 1 ? n : null;
 }
 
+// SEO-1: set as a page-number link is followed, so the next page of the list opens at its results rather than at
+// the search box at the top. Read once by the page that opens.
+let scrollToResultsOnArrival = false;
 
 interface JobsPageClientProps {
   opportunities: Opportunity[];
+  /** SEO-1: the list page this address shows: 1 on /jobs, n on /jobs/page/n. */
+  basePage?: number;
 }
 
 /** The address's search parameters, or none (the page as drawn in advance, before the browser runs). */
 type UrlParams = { get(name: string): string | null; toString(): string };
 
-function JobsPageContent({ opportunities, searchParams }: JobsPageClientProps & { searchParams: UrlParams }) {
+function JobsPageContent({ opportunities, searchParams, basePage = 1 }: JobsPageClientProps & { searchParams: UrlParams }) {
   const initialQuery = searchParams.get("q") || "";
   const initialLocation = searchParams.get("location") || "All India";
 
@@ -47,7 +53,7 @@ function JobsPageContent({ opportunities, searchParams }: JobsPageClientProps & 
   // browser's Back button returns to the page the visitor was on, including
   // after opening a job and coming back.
   const resultsTopRef = useRef<HTMLDivElement>(null);
-  const requestedPage = pageFromParams(searchParams);
+  const pageInAddress = pageFromParams(searchParams);
   const setCurrentPage = useCallback((page: number, how: "push" | "replace" = "replace") => {
     const params = new URLSearchParams(window.location.search);
     if (page <= 1) params.delete("page");
@@ -63,6 +69,10 @@ function JobsPageContent({ opportunities, searchParams }: JobsPageClientProps & 
   // The scroll waits until the new page of results is on screen: scrolling
   // first is undone when the list changes height underneath it.
   const scrollAfterRender = useRef(false);
+  const scrollToResults = useCallback(() => {
+    const top = resultsTopRef.current;
+    if (top) window.scrollTo({ top: Math.max(0, top.getBoundingClientRect().top + window.scrollY - 88) });
+  }, []);
   const goToPage = (page: number) => {
     scrollAfterRender.current = true;
     setCurrentPage(page, "push");
@@ -70,9 +80,14 @@ function JobsPageContent({ opportunities, searchParams }: JobsPageClientProps & 
   useEffect(() => {
     if (!scrollAfterRender.current) return;
     scrollAfterRender.current = false;
-    const top = resultsTopRef.current;
-    if (top) window.scrollTo({ top: Math.max(0, top.getBoundingClientRect().top + window.scrollY - 88) });
-  }, [requestedPage]);
+    scrollToResults();
+  }, [pageInAddress, scrollToResults]);
+  // A page-number link was followed to this page (/jobs/page/n): show its results, as a button click does.
+  useEffect(() => {
+    if (!scrollToResultsOnArrival) return;
+    scrollToResultsOnArrival = false;
+    scrollToResults();
+  }, [basePage, scrollToResults]);
   const [bookmarkedIds, setBookmarkedIds] = useState<string[]>([]);
   const [isMobileFilterOpen, setIsMobileFilterOpen] = useState(false);
 
@@ -191,6 +206,15 @@ function JobsPageContent({ opportunities, searchParams }: JobsPageClientProps & 
     </span>
   ) : null;
   const shownJobs = showingClosest ? closestJobs : filteredJobs;
+
+  // SEO-1: the full list (no search, filter, place, body or other order) is the one whose pages have addresses,
+  // /jobs and /jobs/page/n, in the same order. A search or filter's own pages stay in the browser (?page=n).
+  const isFullList =
+    !searchQuery.trim() && isNationwide(selectedLocation) && !govScope && sortBy === "latest" &&
+    Object.values(filters).every((v) => (Array.isArray(v) ? v.length === 0 : !v));
+  // ?page=n wins (a search's page, or an older /jobs?page=n link); otherwise the address's own page on the full
+  // list, and the first page of any search or filter chosen here.
+  const requestedPage = pageInAddress ?? (isFullList ? basePage : 1);
 
   // Dynamic Pagination Calculation
   const totalPages = Math.ceil(shownJobs.length / ITEMS_PER_PAGE);
@@ -335,6 +359,8 @@ function JobsPageContent({ opportunities, searchParams }: JobsPageClientProps & 
                   currentPage={currentPage}
                   totalPages={totalPages}
                   onPageChange={goToPage}
+                  hrefFor={isFullList ? jobsPageHref : undefined}
+                  onNavigate={() => { scrollToResultsOnArrival = true; }}
                 />
               )}
             </div>
@@ -398,11 +424,11 @@ function JobsPageContent({ opportunities, searchParams }: JobsPageClientProps & 
 // /jobs?q=… or /jobs?category=… clicked while already on this page applies too.
 // The page number is left out of the key: turning the page must not reset the
 // search box, filters, sort order or view the visitor has chosen.
-function JobsPageForUrl({ opportunities }: JobsPageClientProps) {
+function JobsPageForUrl({ opportunities, basePage }: JobsPageClientProps) {
   const searchParams = useSearchParams();
   const withoutPage = new URLSearchParams(searchParams.toString());
   withoutPage.delete("page");
-  return <JobsPageContent key={withoutPage.toString()} opportunities={opportunities} searchParams={searchParams} />;
+  return <JobsPageContent key={withoutPage.toString()} opportunities={opportunities} searchParams={searchParams} basePage={basePage} />;
 }
 
 // The page is drawn in advance without its address's search parameters, so the part that reads them is filled in
@@ -410,10 +436,10 @@ function JobsPageForUrl({ opportunities }: JobsPageClientProps) {
 // a link with ?q=… or ?category=… applies as soon as the page runs.
 const NO_PARAMS: UrlParams = new URLSearchParams();
 
-export default function JobsPageClient({ opportunities }: JobsPageClientProps) {
+export default function JobsPageClient({ opportunities, basePage = 1 }: JobsPageClientProps) {
   return (
-    <Suspense fallback={<JobsPageContent opportunities={opportunities} searchParams={NO_PARAMS} />}>
-      <JobsPageForUrl opportunities={opportunities} />
+    <Suspense fallback={<JobsPageContent opportunities={opportunities} searchParams={NO_PARAMS} basePage={basePage} />}>
+      <JobsPageForUrl opportunities={opportunities} basePage={basePage} />
     </Suspense>
   );
 }

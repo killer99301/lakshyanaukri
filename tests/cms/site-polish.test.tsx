@@ -71,7 +71,8 @@ test("SP05 /jobs?status=open shows only notices taking applications", () => {
 test("SP06 the page drawn in advance is the unfiltered list, not a loading line", () => {
   const src = readFileSync("src/app/(main)/jobs/JobsPageClient.tsx", "utf8");
   assert.ok(!/Loading Jobs Marketplace/.test(src));
-  assert.match(src, /<Suspense fallback=\{<JobsPageContent opportunities=\{opportunities\} searchParams=\{NO_PARAMS\} \/>\}>/);
+  // SEO-1: the fallback also gets the address's page of the list (/jobs/page/n), still unfiltered (NO_PARAMS).
+  assert.match(src, /<Suspense fallback=\{<JobsPageContent opportunities=\{opportunities\} searchParams=\{NO_PARAMS\}( basePage=\{basePage\})? \/>\}>/);
 });
 
 suite("The channel links never cover the page");

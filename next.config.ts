@@ -27,6 +27,13 @@ const nextConfig: NextConfig = {
   async headers() {
     return [{ source: "/sitemap.xml", headers: [{ key: "X-Robots-Tag", value: "noindex" }] }];
   },
+  // SEO-1: the job list's first page has one address, /jobs (its later pages are /jobs/page/2 …).
+  async redirects() {
+    return [
+      { source: "/jobs/page", destination: "/jobs", permanent: true },
+      { source: "/jobs/page/1", destination: "/jobs", permanent: true },
+    ];
+  },
 };
 
 export default nextConfig;

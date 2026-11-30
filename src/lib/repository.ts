@@ -13,6 +13,7 @@ import { PRIVATE_JOBS } from "@/data/private";
 import { INTERNSHIPS } from "@/data/internships";
 import { snapshotToGovernmentRecruitment } from "@/lib/cms/adapter";
 import { readPublicData } from "@/lib/public-data-error";
+import { rankRelatedJobs } from "@/lib/jobs-pages";
 // public-repository imports db.ts which throws at module-init when DATABASE_URL is
 // absent (e.g. in the browser). Import it dynamically inside the two async functions
 // that need it so the client bundle for "use client" components never includes db.ts.
@@ -172,18 +173,19 @@ export function getInternships(): Internship[] {
 }
 
 /**
- * Get opportunities in the same category or state as the given one.
- * Excludes the given opportunity. Used for "Related Jobs" sections.
- * Only searches verified records.
+ * Jobs related to the given one (same organisation, category or state; see rankRelatedJobs), for the job page's
+ * "Similar Opportunities" links. Excludes the given job. Published jobs and verified static records only.
+ *
+ * SEO-1: it used to read the static records only, which hold no government job, so those links were always
+ * empty. A database failure throws, like the job page's own read, so a cached page keeps its links.
  */
-export function getRelated(opportunity: Opportunity, limit = 4): Opportunity[] {
-  return assembleVerifiedDataset()
-    .filter(
-      (o) =>
-        o.id !== opportunity.id &&
-        (o.category === opportunity.category || o.state === opportunity.state)
-    )
-    .slice(0, limit);
+export async function getRelated(
+  opportunity: Opportunity,
+  limit = 4,
+  loader?: () => Promise<PublishedRecruitmentSnapshot[]>,
+): Promise<Opportunity[]> {
+  const all = await getAllVerifiedOpportunitiesWithCMS(loader);
+  return rankRelatedJobs(opportunity, all, limit, new Date());
 }
 
 /**

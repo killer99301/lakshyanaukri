@@ -116,8 +116,8 @@ export default async function JobDetailPage({ params }: JobDetailPageProps) {
       ],
     },
   };
-  // Related Jobs in same category/state from canonical repository
-  const relatedJobs = getRelated(job, 4);
+  // SEO-1: related published jobs (same organisation, category or state), as plain links search engines follow.
+  const relatedJobs = await getRelated(job, 4);
 
   // The cutoff date is shown only when the record states one; never a stand-in.
   const asOfDate = job.type === "government" ? job.ageLimit?.asOf : undefined;
