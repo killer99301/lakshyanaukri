@@ -33,6 +33,8 @@ export interface RetrievalSummary {
   documentDate?: string;
   /** Pasted research the admin marked as prepared by an AI or a person (I1): said so; still research. */
   prepared?: boolean;
+  /** Fast import C5: kept as evidence only; nothing was read from it. */
+  evidenceOnly?: boolean;
 }
 
 export interface ExtractedValue {
@@ -98,6 +100,8 @@ export interface ProposalItem {
   supersedes: string[];
   defaultTicked: boolean;
   flags: string[];
+  /** Fast import C7: every source that gives this value doubts it (a reader's doubt): never ticked by the package check. */
+  doubtful?: boolean;
   current?: unknown;
   /** CMS 2.0 R1, LN Update items only: each element the update adds, changes or removes in this field. */
   changes?: Array<{ kind: "ADDED" | "CHANGED" | "REMOVED" | "NOTED"; element: string; detail: string }>;
@@ -217,7 +221,8 @@ export function buildProposal(input: {
       const flags: string[] = [];
       if (sources.every((s) => s.declaredKind === "RESEARCH")) flags.push("from research only — check it against the official notice");
       else if (!sources.some(eligibleRetrieval)) flags.push("no confirmed official document states this");
-      const officialInImport = input.extractions.some((e) => e.retrieval.declaredKind !== "RESEARCH" && eligibleRetrieval(e.retrieval));
+      // A document kept as evidence only (C5) stated nothing in this import: it does not make research values wait.
+      const officialInImport = input.extractions.some((e) => e.retrieval.declaredKind !== "RESEARCH" && !e.retrieval.evidenceOnly && eligibleRetrieval(e.retrieval));
       if (officialInImport && !sources.some(eligibleRetrieval)) flags.push("the official document in this import does not state this");
       if (g.claims.some((c) => c.fromImage)) flags.push("read from a scanned page by AI — check it against the page image");
       flags.push(...g.notes);
@@ -250,6 +255,7 @@ export function buildProposal(input: {
         defaultTicked: !conflict && !doubtful && (action === "FILL" || action === "MATCHES" || (action === "REPLACE" && fromCorrigendum.length > 0 && CORRIGENDUM_REPLACES.test(fieldPath)))
           && !(officialInImport && !sources.some(eligibleRetrieval) && fieldDef(fieldPath).tier !== undefined),
         flags,
+        ...(doubtful ? { doubtful: true } : {}),
         ...(cur && !isEmpty(cur.value) ? { current: cur.value } : {}),
       });
     }
@@ -351,8 +357,11 @@ export function buildProposal(input: {
   if (!hasOfficial("APPLY_ONLINE")) {
     warnings.push("No Apply Online link from the recruiting body was found. A job-news portal's link is never used for it. Add it in Links, or mark it not applicable (walk-in, offline form) in the quality checks.");
   }
-  if (input.extractions.length > 0 && input.extractions.every((e) => e.retrieval.declaredKind === "RESEARCH")) {
-    warnings.push("Every source here is research. Its values are saved as Pending, but none can be checked until an official document is added.");
+  const readSources = input.extractions.filter((e) => !e.retrieval.evidenceOnly);
+  if (readSources.length > 0 && readSources.every((e) => e.retrieval.declaredKind === "RESEARCH")) {
+    warnings.push(readSources.length < input.extractions.length
+      ? "Every value here comes from research. The official document is kept with the job as evidence (not read): the values are saved as Pending; check key details against it."
+      : "Every source here is research. Its values are saved as Pending, but none can be checked until an official document is added.");
   }
   return { items, replacedInImport, warnings };
 }

@@ -20,7 +20,7 @@ import type { UpdateRecord } from "@/types";
 import { metaChanges } from "@/lib/cms/announcement-correction";
 import { validateRecord } from "@/lib/cms/validation";
 import { canonicalJson, valueHash } from "@/lib/cms/importer/evidence-text";
-import { originFor, type OriginRole } from "@/lib/cms/importer/trusted-domains";
+import { originFor, originForUrl, type OriginRole } from "@/lib/cms/importer/trusted-domains";
 import { isAggregatorHost } from "@/lib/public-link-labels";
 import { CRITICAL_FIELDS, fieldDef } from "@/lib/cms/importer/fields";
 import type { FieldClass } from "@/lib/cms/importer/classify";
@@ -156,7 +156,7 @@ export function assembleReview(input: ReviewInput): PublicationReview {
     const host = hostOf(l.url);
     return {
       state: s === "VERIFIED" ? "VERIFIED" : input.imported ? "RESEARCH" : "ENTERED",
-      url: l.url, host, standing: host ? originFor(orgId, host).role : null,
+      url: l.url, host, standing: host ? originForUrl(orgId, l.url).role : null,
     };
   };
   const applyOnline = linkOf("APPLY_ONLINE", "links#APPLY_ONLINE");

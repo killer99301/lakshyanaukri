@@ -494,6 +494,9 @@ BEGIN
     WHEN path = 'examStages' THEN p_record->'exam_stages' = v
     WHEN path = 'conditions' THEN p_record->'conditions'->'items' = v
     WHEN path = 'classification' THEN p_record->'classification' @> v
+    -- Fast import C6 (LN Update "Remove: Link"): the job's links without the removed ones; the saved list holds
+    -- every link the reviewed value keeps (links added in the same save come after them).
+    WHEN path = 'links' THEN jsonb_typeof(v) = 'array' AND p_record->'links' @> v
     ELSE false
   END, false);
 END

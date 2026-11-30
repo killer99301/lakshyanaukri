@@ -43,6 +43,9 @@ export function readPostAgeTable(text: string): PostAgeTable | null {
     // A lone number is a serial when no row is open, else (between rows) a page number; page markers are skipped.
     if (!line || MARKER.test(line) || PAGE_HEADER.test(line)) continue;
     if (/^(?:note\b|n\.b\.)/i.test(line)) break; // the notes under the table end it
+    // Fast import: in a prepared text, the next section's heading ends the table, so its numbered list
+    // ("How to Apply: 1. …") is never read as more posts.
+    if (/^(?:how\s+to\s+apply|important\s+(?:links|dates)|selection\s+process|eligibility(?:\s+and\s+age)?|fees?\s+and\s+pay|application\s+fees?|basic\s+information|vacancy\s+table)\s*:?$/i.test(line)) break;
     const g = GROUP.exec(line);
     if (g && !AGE_AT_END.test(line)) { close(); group = g[1]; continue; }
     const s = SERIAL.exec(line);

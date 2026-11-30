@@ -42,6 +42,8 @@ interface SourceDraft {
   scanText: string;
   /** Pasted research marked as prepared by an AI or a person (I1); still research. */
   prepared?: boolean;
+  /** Fast import C5: an official document kept with the job as evidence, never read for values. */
+  evidenceOnly?: boolean;
 }
 
 interface Claim { retrievalId: string; quote?: string; page?: number | null }
@@ -164,6 +166,12 @@ function SourceEditor({ s, onChange, onRemove, subject }: { s: SourceDraft; onCh
         <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 12, color: C.text }}>
           <input type="checkbox" checked={s.prepared === true} onChange={(e) => onChange({ ...s, prepared: e.target.checked })} />
           Prepared by AI or a person (a ChatGPT or Claude answer, a summary someone wrote) — it stays research, to be checked against the notice
+        </label>
+      )}
+      {s.declaredKind !== "RESEARCH" && (
+        <label data-evidence-only style={{ display: "flex", gap: 8, alignItems: "flex-start", fontSize: 12, color: C.text }}>
+          <input type="checkbox" checked={s.evidenceOnly === true} onChange={(e) => onChange({ ...s, evidenceOnly: e.target.checked })} />
+          <span>Keep as evidence only: its text, fingerprint and address are kept with the job, but it is not read for values. Use it with a prepared package that already states the details.</span>
         </label>
       )}
       {s.method === "upload" && (
@@ -361,6 +369,7 @@ function Importer() {
         attestation: s.attest ? s.attestation : undefined,
         versionLabel: s.versionLabel || undefined, documentDate: s.documentDate || undefined,
         ...(s.method === "paste" && s.prepared && s.declaredKind === "RESEARCH" ? { prepared: true } : {}),
+        ...(s.evidenceOnly && s.declaredKind !== "RESEARCH" ? { evidenceOnly: true } : {}),
       };
     });
     f.set("sources", JSON.stringify(list));

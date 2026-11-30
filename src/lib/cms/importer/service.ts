@@ -34,6 +34,7 @@ import { CRITICAL_FIELDS, FIELD_DEFS, POSITIVE_FLAG, fieldDef, revisionPath } fr
 import { authorityCovers, hostOf, originFor } from "@/lib/cms/importer/trusted-domains";
 import { buildApplyPayload, blankRecord, editorValue } from "@/lib/cms/importer/apply-build";
 import { mergeTables, readVacancyTables, tableFromSplit } from "@/lib/cms/importer/vacancy-tables";
+import { applyPackageChecks } from "@/lib/cms/importer/fast-import";
 import { joinPastedTables, readPastedTables } from "@/lib/cms/importer/pasted-tables";
 import { heldStatus, heldTablesOf, type HeldNote, type HeldStatus, type HeldTable } from "@/lib/cms/importer/held-tables";
 import { readRemovals, type RemovalReading } from "@/lib/cms/importer/post-removal";
@@ -93,6 +94,12 @@ export interface SourceInput {
   documentDate?: string;
   /** Pasted research the admin marks as prepared by an AI or a person (I1): said so in the review; still research. */
   prepared?: boolean;
+  /**
+   * Fast import C5: an official notice (or other document) kept with the job as evidence only: its text, fingerprint
+   * and address are stored, its own address may be offered as the job's link, but its text is never read for
+   * values or tables (a prepared package already states them). Not for research.
+   */
+  evidenceOnly?: boolean;
 }
 
 export interface NewJobInput {
@@ -118,6 +125,8 @@ const KIND_LABEL: Record<string, string> = {
 
 /** Pasted research the admin marked as prepared by an AI or a person; any other source is never so marked. */
 const isPrepared = (input: SourceInput, r: NewRetrieval) => input.prepared === true && r.declaredKind === "RESEARCH" && r.method === "PASTED";
+/** Fast import C5: a document kept as evidence only (never research). */
+const isEvidenceOnly = (input: SourceInput) => input.evidenceOnly === true && input.declaredKind !== "RESEARCH";
 
 function summaryLabel(r: NewRetrieval, prepared = false): string {
   const where = r.originHost ?? (r.method === "PASTED" ? "pasted text" : "upload");
@@ -187,6 +196,10 @@ async function obtain(input: SourceInput, fetchSourceFn: typeof fetchSource, rea
 async function readOne(input: SourceInput, organizationId: string, subject: string, apiKey: string | undefined, fetchFn: typeof fetch | undefined, fetchSourceFn: typeof fetchSource,
   pace: { gate: <T>(task: () => Promise<T>) => Promise<T>; deadline?: number }): Promise<Omit<ReadSource, "retrieval" | "summary"> & { obtained: Awaited<ReturnType<typeof obtain>> }> {
   const obtained = await obtain(input, fetchSourceFn, { subject, apiKey, fetchFn });
+  // Fast import C5: kept as evidence, never read (only its own address is offered, as for any official document).
+  if (input.evidenceOnly) {
+    return { input, reading: finishSourceReading(input, obtained, { values: [], links: [], notFound: [], refused: [], summary: null }, organizationId), obtained };
+  }
   // An LN Update (CMS 2.0) is read by code against the job, once the job is known (assemblePreview). No AI.
   if (obtained.method === "PASTED" && updateVersion(obtained.text) !== null) {
     return { input, reading: { values: [], links: [], notFound: [], refused: [], summary: null, lnUpdate: true }, obtained };
@@ -393,8 +406,8 @@ export async function assemblePreview(opts: {
     sources.push({
       input, retrieval, reading: r.reading, ...(r.scan ? { scan: r.scan } : {}),
       summary: { id: retrieval.id, declaredKind: input.declaredKind, authenticity, originRole: retrieval.originRole,
-                 originPurposes: retrieval.originPurposes, label: summaryLabel(retrieval, isPrepared(input, retrieval)), versionLabel: input.versionLabel, documentDate: input.documentDate,
-                 ...(isPrepared(input, retrieval) ? { prepared: true } : {}) },
+                 originPurposes: retrieval.originPurposes, label: `${summaryLabel(retrieval, isPrepared(input, retrieval))}${isEvidenceOnly(input) ? " — kept as evidence, not read" : ""}`, versionLabel: input.versionLabel, documentDate: input.documentDate,
+                 ...(isPrepared(input, retrieval) ? { prepared: true } : {}), ...(isEvidenceOnly(input) ? { evidenceOnly: true } : {}) },
     });
   }
 
@@ -430,6 +443,7 @@ export async function assemblePreview(opts: {
   const tableNotes = new Map<string, unknown>();
   const removals = new Map<string, RemovalReading>();
   for (const s of sources) {
+    if (isEvidenceOnly(s.input)) continue; // Fast import C5: kept, never read for tables or removals
     const breakdown = s.reading.values.find((v) => v.fieldPath === "vacancies.breakdown");
     const totalValue = s.reading.values.find((v) => v.fieldPath === "vacancies.total")?.value;
     const splitRows = Array.isArray(breakdown?.value) ? (breakdown!.value as Array<{ post: string; count: number; breakdown?: Record<string, unknown> }>) : [];
@@ -700,6 +714,12 @@ export async function assemblePreview(opts: {
   proposal.warnings.unshift(...(opts.unavailable ?? []).map((u) =>
     `${u.url} (${KIND_LABEL[u.declaredKind] ?? u.declaredKind}) could not be read: ${u.reason.replace(/\.$/, "")}. Nothing from it is in this preview, and it is not kept as a source. To add it, download it and upload it, or copy its text and paste it.`));
 
+  // Fast import C7: a prepared package read by code only — values that pass its checks start ticked, the rest are
+  // left for the admin with the reason said; nothing replacing a value already on the job is ticked here.
+  const packageCheck = opts.readMode === "CODE_ONLY" && sources.some((s) => s.summary.prepared === true) && sources.every((s) => !s.reading.lnUpdate)
+    ? applyPackageChecks(proposal) : null;
+  if (packageCheck) proposal.warnings.unshift(...packageCheck.notes);
+
   // Keys for the duplicate lock and check of a new job.
   let identityKey: string | null = null;
   let orgYearKey: string | null = null;
@@ -732,6 +752,7 @@ export async function assemblePreview(opts: {
       aiRequests: { ...paced.stats },
       // R5: the admin chose to read prepared text by code only: no AI request was made for this preview.
       ...(opts.readMode === "CODE_ONLY" ? { readBy: "CODE" as const } : {}),
+      ...(packageCheck ? { packageCheck: { ticked: packageCheck.ticked, unticked: packageCheck.unticked } } : {}),
       // Vacancy figures held rather than offered (I5). Counted here, on the server, so a preview holding only them
       // can still be saved as a draft (G1): its figures then wait in the job's vacancy editor, added only from there.
       heldTables: sources.reduce((n, s) => n + heldTablesOf(tableNotes.get(s.retrieval.id) ?? null, s.summary as unknown as Parameters<typeof heldTablesOf>[1]).length, 0),

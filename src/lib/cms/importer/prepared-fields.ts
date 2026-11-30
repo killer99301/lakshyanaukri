@@ -20,6 +20,7 @@
 import type { AgeCriteria, CmsRecruitmentPost, CmsSelectionInformation, SelectionStageType } from "@/types/recruitment-record";
 import { parseDatesInText } from "@/lib/cms/ai-assist";
 import { labelledFromPairs, pairsOf, readArticle } from "@/lib/cms/importer/pasted-article";
+import { readFeeLines } from "@/lib/cms/importer/fee-table";
 
 export interface LabelledValue { fieldPath: string; value: unknown; quote: string; doubt?: string; notes?: string[] }
 export interface LabelledReading { values: LabelledValue[]; refused: Array<{ fieldPath: string; reason: string }> }
@@ -114,8 +115,19 @@ function readFees(lines: string[], out: LabelledReading): void {
   for (const c of priced.filter((x) => x.groups.length === 0)) {
     out.refused.push({ fieldPath: "financial.feeGeneral", reason: `“${c.text}” gives a fee (₹${c.fee}) but names no category: not given to any group — enter it in the editor if the notice means one` });
   }
-  for (const c of priced.filter((x) => x.groups.includes("other"))) {
-    out.refused.push({ fieldPath: "financial.feeSCST", reason: `“${c.text}”: a fee for a group the job's fee fields do not hold (women, ex-servicemen and the like) — kept here, enter it in the editor's notes if it matters` });
+  // Fast import: a fee for a group the two fee fields do not hold (women, ex-servicemen …) goes into the job's fee table,
+  // category by category, read by the same fee-table reader as an LN Update. Only when that reader reads the lines cleanly;
+  // otherwise it is said, as before.
+  const others = priced.filter((x) => x.groups.includes("other"));
+  if (others.length) {
+    const feeLines = lines.map((text, i) => ({ line: i + 1, text })).filter((x) => FEE_LINE.test(x.text));
+    const table = readFeeLines(feeLines);
+    if (table.rows.length && table.problems.length === 0) {
+      out.values.push({ fieldPath: "financial.feeTable", value: table.rows.map(({ line: _l, quote: _q, ...row }) => row), quote: cleanLine(feeLines[0].text),
+        notes: ["fees by category, as the text gives them (including groups the two summary fees cannot hold)"] });
+    } else {
+      for (const c of others) out.refused.push({ fieldPath: "financial.feeSCST", reason: `“${c.text}”: a fee for a group the job's fee fields do not hold (women, ex-servicemen and the like) — kept here, enter it in the editor's notes if it matters` });
+    }
   }
   // A clause naming other groups as well ("Women, SC, ST and PwBD candidates are exempted") still states the fee for
   // the groups it names; the others are said above.
@@ -252,10 +264,141 @@ function readPay(lines: string[], out: LabelledReading): void {
   const found = lines.flatMap((raw) => {
     const m = PAY_LINE.exec(raw);
     const value = m ? cleanLine(m[1]).replace(/[.;]+$/, "") : "";
-    return value && value.length <= 160 && (/\d/.test(value) || /\blevel\b/i.test(value)) ? [{ value, quote: cleanLine(raw) }] : [];
+    // Fast import C2: a pay line may describe several grades in one line ("E5 Rs 80000-220000; E4 Rs 70000-200000").
+    return value && value.length <= 400 && (/\d/.test(value) || /\blevel\b/i.test(value)) ? [{ value, quote: cleanLine(raw) }] : [];
   });
   const one = single("financial.payScale", "pay scales", found, out);
   if (one) out.values.push({ fieldPath: "financial.payScale", value: one.value, quote: one.quote });
+}
+
+// ── Fast import C1/C2: details written post by post ──────────────────────────
+//
+// "Qualification (Manager (Finance)): CA / CMA", "Experience (Manager (Finance)): 12 years …",
+// "Pay Scale (Manager (Finance)): E5, Rs 80000-220000": a label scoped to one post, the post in brackets (one level
+// of brackets inside it is allowed). "(All posts)" applies to every post. Each line is quoted as written; a post's
+// several qualifications may be written on one line, separated by semicolons. Nothing is moved from one post to another.
+const SCOPED_LINE = /^\s*(?:[-*•]\s*|\d{1,2}[.)]\s*)?(eligibility(?:\s+criteria)?|(?:minimum|educational|essential|academic)\s+qualifications?|qualifications?|(?:work\s+|minimum\s+|required\s+)?experience|pay\s*scale|pay\s*level|pay|salary|stipend|remuneration)\s*\(((?:[^()]|\([^()]*\))+)\)\s*[:：]\s*(.+)$/i;
+type ScopedKind = "qualification" | "experience" | "pay";
+interface Scoped { kind: ScopedKind; post: string; value: string; quote: string }
+const ALL_POSTS = /^all(?:\s+(?:the\s+)?posts?)?$/i;
+
+export function scopedLines(lines: string[]): Scoped[] {
+  return lines.flatMap((raw) => {
+    const m = SCOPED_LINE.exec(raw);
+    if (!m) return [];
+    const label = m[1].toLowerCase();
+    const kind: ScopedKind = /experience/.test(label) ? "experience" : /pay|salary|stipend|remuneration/.test(label) ? "pay" : "qualification";
+    const value = cleanLine(m[3]).replace(/[.;]+$/, "");
+    const post = cleanLine(m[2]);
+    return value.length >= 2 && value.length <= 600 && post.length <= 120 ? [{ kind, post, value, quote: cleanLine(raw) }] : [];
+  });
+}
+
+/** "| Post | Qualification | Experience | Pay |": a table of requirements, one row per post (pipes or tabs). */
+export function requirementTable(raw: string[]): Scoped[] {
+  const cells = (l: string) => (l.includes("|") ? l.split("|") : l.split("\t")).map((c) => cleanLine(c)).filter((c, i, a) => !(c === "" && (i === 0 || i === a.length - 1)));
+  const out: Scoped[] = [];
+  for (let i = 0; i < raw.length; i++) {
+    if (!/[|\t]/.test(raw[i])) continue;
+    const head = cells(raw[i]).map((c) => c.toLowerCase());
+    const postCol = head.findIndex((c) => /^(?:name\s+of\s+(?:the\s+)?)?posts?(?:\s+name)?$/.test(c));
+    const qualCol = head.findIndex((c) => /qualification|eligibility/.test(c));
+    const expCol = head.findIndex((c) => /experience/.test(c));
+    const payCol = head.findIndex((c) => /pay|salary|stipend/.test(c));
+    if (postCol < 0 || (qualCol < 0 && expCol < 0)) continue;
+    let j = i + 1;
+    for (; j < raw.length && /[|\t]/.test(raw[j]); j++) {
+      const row = cells(raw[j]);
+      if (row.every((c) => /^[-:\s]*$/.test(c))) continue; // a markdown rule line
+      const post = row[postCol] ?? "";
+      if (!post || /^total$/i.test(post)) continue;
+      const quote = cleanLine(raw[j]);
+      const add = (kind: ScopedKind, col: number) => { const v = col >= 0 ? (row[col] ?? "").replace(/[.;]+$/, "") : ""; if (v && !/^[-–—]$/.test(v)) out.push({ kind, post, value: v, quote }); };
+      add("qualification", qualCol);
+      add("experience", expCol);
+      add("pay", payCol);
+    }
+    i = j;
+  }
+  return out;
+}
+
+const splitItems = (v: string) => v.split(/\s*;\s+/).map((s) => s.trim()).filter((s) => s.length >= 2);
+
+/** Post-wise eligibility (C1) and pay (C2), when the text writes them post by post. Says which it read. */
+function readPostWise(raw: string[], lines: string[], out: LabelledReading): { eligibility: boolean; pay: boolean } {
+  const scoped = [...scopedLines(lines), ...requirementTable(raw)];
+  const req = scoped.filter((s) => s.kind !== "pay");
+  const pays = scoped.filter((s) => s.kind === "pay");
+  const common = req.filter((s) => ALL_POSTS.test(s.post));
+  const order: string[] = [];
+  for (const s of scoped) if (!ALL_POSTS.test(s.post) && !order.includes(s.post)) order.push(s.post);
+  const done = { eligibility: false, pay: false };
+  if (req.some((s) => !ALL_POSTS.test(s.post))) {
+    const posts: CmsRecruitmentPost[] = order.filter((p) => req.some((s) => s.post === p) || common.length > 0).map((post) => {
+      const mine = [...common, ...req.filter((s) => s.post === post)];
+      const qualification = mine.filter((s) => s.kind === "qualification").flatMap((s) => splitItems(s.value));
+      const experience = mine.filter((s) => s.kind === "experience").flatMap((s) => splitItems(s.value));
+      const pay = pays.find((s) => s.post === post)?.value;
+      return { post, ...(qualification.length ? { qualification } : {}), ...(experience.length ? { experience } : {}), ...(pay ? { payScale: pay } : {}) };
+    });
+    const missing = posts.filter((p) => !p.qualification?.length).map((p) => `“${p.post}”`);
+    out.values.push({ fieldPath: "eligibility", value: posts, quote: req[0].quote,
+      notes: [`post by post, as the text lists them (${posts.length} post${posts.length === 1 ? "" : "s"})`, ...(common.length ? ["the “All posts” lines are given to every post"] : [])],
+      ...(missing.length ? { doubt: `no qualification was given for ${missing.join(", ")} — check the notice` } : {}) });
+    done.eligibility = true;
+  }
+  if (pays.length) {
+    const named = pays.filter((s) => !ALL_POSTS.test(s.post));
+    const value = [...pays.filter((s) => ALL_POSTS.test(s.post)).map((s) => s.value), ...named.map((s) => `${s.post}: ${s.value}`)].join("; ");
+    if (value.length <= 1000) {
+      out.values.push({ fieldPath: "financial.payScale", value, quote: pays[0].quote, notes: [`pay post by post (${named.length} post${named.length === 1 ? "" : "s"}), as the text gives it`] });
+      done.pay = true;
+    } else out.refused.push({ fieldPath: "financial.payScale", reason: `the post-wise pay is too long to keep in one field (${value.length} characters): shorten it` });
+  }
+  return done;
+}
+
+// ── Fast import C3: the job's listing details ───────────────────────────────
+// Only explicit labels ("Listing Qualification:", "Listing Category:", "Listing Location:", "Short Description:"),
+// so a notice's own "Location:" or "Category:" lines are never taken for them. Values outside the editor's lists are refused.
+const LISTING_QUALIFICATIONS: Array<[RegExp, string]> = [
+  [/^(?:10th|matric|ssc|secondary)/i, "10th Pass"], [/^(?:12th|inter(?:mediate)?|hsc|higher\s+secondary)/i, "12th Pass"],
+  [/^iti/i, "ITI"], [/^diploma/i, "Diploma"], [/^(?:post\s*-?\s*graduate|pg\b|master)/i, "Post Graduate"], [/^(?:graduate|graduation|degree|bachelor)/i, "Graduate"],
+];
+const LISTING_CATEGORIES: Array<[RegExp, string]> = [
+  [/^(?:government|govt)/i, "government"], [/^ssc\b/i, "ssc"], [/^bank/i, "banking"], [/^rail/i, "railway"], [/^(?:defence|defense|police)/i, "defence"],
+  [/^teach/i, "teaching"], [/^(?:state[\s-]*psc|state\s+public\s+service)/i, "state-psc"], [/^(?:court|judicia)/i, "judiciary"], [/^(?:psu|public\s+sector)/i, "psu"],
+  [/^(?:universit|college)/i, "university"], [/^(?:research|science)/i, "research"],
+];
+export const LISTING_LINE = /^\s*(?:[-*•]\s*)?(listing\s+qualification|listing\s+category|listing\s+location|short\s+description)\s*[:：]\s*(.+)$/i;
+
+function readListing(raw: string[], out: LabelledReading): void {
+  const value: { qualification?: string; category?: string; state?: string; shortDescription?: string } = {};
+  const quotes: string[] = [];
+  for (const line of raw) {
+    const m = LISTING_LINE.exec(line);
+    if (!m) continue;
+    const label = m[1].toLowerCase().replace(/\s+/g, " ");
+    const v = cleanLine(m[2]);
+    if (label === "listing qualification") {
+      const hit = LISTING_QUALIFICATIONS.find(([re]) => re.test(v));
+      if (!hit) { out.refused.push({ fieldPath: "classification", reason: `“${cleanLine(line)}”: not one of 10th Pass, 12th Pass, ITI, Diploma, Graduate, Post Graduate` }); continue; }
+      value.qualification = hit[1];
+    } else if (label === "listing category") {
+      const hit = LISTING_CATEGORIES.find(([re]) => re.test(v));
+      if (!hit) { out.refused.push({ fieldPath: "classification", reason: `“${cleanLine(line)}”: not one of the listing categories` }); continue; }
+      value.category = hit[1];
+    } else if (label === "listing location") {
+      if (v.length > 80) { out.refused.push({ fieldPath: "classification", reason: `“${cleanLine(line)}”: the location is longer than 80 characters` }); continue; }
+      value.state = v;
+    } else {
+      if (v.length > 300) { out.refused.push({ fieldPath: "classification", reason: `the short description is ${v.length} characters; at most 300 are kept — shorten it` }); continue; }
+      value.shortDescription = v;
+    }
+    quotes.push(cleanLine(line));
+  }
+  if (quotes.length) out.values.push({ fieldPath: "classification", value, quote: quotes[0], notes: ["listing details, as the text gives them (shown on the jobs list and in search)"] });
 }
 
 /** The posts the text names in its post lines ("Post Name: Assistant Manager"). */
@@ -352,18 +495,27 @@ function readHowToApply(lines: string[], out: LabelledReading): void {
 /** What the labelled lines of a pasted text give, each value quoted from its own line. */
 export function readLabelledLines(text: string, opts: { stageType: (name: string) => SelectionStageType }): LabelledReading {
   const out: LabelledReading = { values: [], refused: [] };
-  const raw = text.replace(/\r/g, "").split("\n");
+  const source = text.replace(/\r/g, "").split("\n");
+  // Fast import C3: the listing lines are read only as the listing details (below), never as a step, a note or a pair.
+  const raw = source.map((l) => (LISTING_LINE.test(l) ? "" : l));
   // G3: a pasted article's table rows, next-line values and fee tables, as labelled lines, each with its own words.
   const pairs = pairsOf(raw);
   const extra = labelledFromPairs(raw, pairs);
   const quoteOf = new Map(extra.map((e) => [cleanLine(e.line), e.quote]));
   // A copied table row ("Post Name<TAB>Assistant Manager - Engineer (Fire)") is read as its pair above, never as a
   // labelled line, whose " - " would split it in the wrong place.
-  const lines = [...raw.map((l) => (l.includes("\t") ? "" : l)), ...extra.map((e) => e.line)];
+  const all = [...raw.map((l) => (l.includes("\t") ? "" : l)), ...extra.map((e) => e.line)];
+  // Fast import (C1–C3): post-wise requirements and pay, and the listing details, read on their own; their lines are
+  // kept from the single-value readers below, which would otherwise see "two different" eligibility or pay lines.
+  const postWise = readPostWise(raw, all, out);
+  readListing(source, out);
+  const lines = all.map((l) => (SCOPED_LINE.test(l) || LISTING_LINE.test(l) ? "" : l));
   readFees(lines, out);
-  readPay(lines, out);
+  if (!postWise.pay) readPay(lines, out);
+  else for (const l of lines) if (PAY_LINE.test(l)) out.refused.push({ fieldPath: "financial.payScale", reason: `“${cleanLine(l)}”: given apart from the post-wise pay lines, which are used — add it to them if it matters` });
   readAge(lines, out);
-  readEligibility(lines, out);
+  if (!postWise.eligibility) readEligibility(lines, out);
+  else for (const l of lines) if (ELIGIBILITY_LINE.test(l) || EXPERIENCE_LINE.test(l)) out.refused.push({ fieldPath: "eligibility", reason: `“${cleanLine(l)}”: names no post, while the text gives eligibility post by post — write it as “Qualification (All posts): …” if it applies to every post` });
   readSelection(raw, out, opts.stageType);
   readHowToApply(raw, out);
   // A value read from a written-out line is quoted with the words of the text it came from.

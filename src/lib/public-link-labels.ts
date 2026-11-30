@@ -13,7 +13,7 @@
 // organisation, so an existing published page takes these words at the next
 // build without being published again. Pure: no database, no network.
 
-import { hostOf, originFor } from "@/lib/cms/importer/trusted-domains";
+import { hostOf, originForUrl } from "@/lib/cms/importer/trusted-domains";
 import { PORTALS } from "@/lib/cms/importer/links";
 import { KNOWN_AGGREGATORS } from "@/intelligence/org-registry";
 
@@ -71,7 +71,7 @@ function verifiedApplicationPage(organizationId: string | undefined, url: string
 export function publicLinkWords(organizationId: string | undefined, url: string | undefined | null, kind: PublicLinkKind): PublicLinkWords {
   const host = hostOf(url ?? null);
   if (isAggregatorHost(host)) return { label: "Other link", official: false, asApply: false, host };
-  const origin = originFor(organizationId ?? "", host);
+  const origin = originForUrl(organizationId ?? "", url ?? null);
   if (origin.role === "AUTHORITY") return { label: OFFICIAL[kind], official: true, asApply: kind === "apply", host };
   if (kind === "apply" && origin.role === "PARTNER" && (origin.purposes.includes("application") || origin.purposes.includes("all"))) {
     return { label: "Apply Online", official: false, asApply: true, note: `Applications are taken on ${host}`, host };

@@ -75,6 +75,7 @@ const SECTIONS: Array<{ name: string; match: (p: string) => boolean }> = [
   { name: "Exam pattern", match: (p) => p === "examPattern" },
   { name: "Syllabus", match: (p) => p === "syllabus" },
   { name: "How to apply", match: (p) => p === "howToApply" },
+  { name: "Listing details", match: (p) => p === "classification" },
   { name: "Links", match: (p) => p.startsWith("links#") || p === "links" },
   { name: "Announcements", match: (p) => p.startsWith("updates#") },
   { name: "Notes (admin only, never published)", match: (p) => p === "conditions" },

@@ -4,7 +4,7 @@
 // Multipart form: mode ("NEW" | "EXISTING"), recruitmentId (EXISTING),
 // newJob (JSON, NEW), sources (JSON array of up to four
 // {declaredKind, method: "url"|"upload"|"paste", url?, text?, attestation?,
-// versionLabel?, documentDate?, prepared?, file?: "file0".."file3"}), file0..file3.
+// versionLabel?, documentDate?, prepared?, evidenceOnly?, file?: "file0".."file3"}), file0..file3.
 //
 // Reads every source, extracts what each says, and stores an immutable
 // preview. Changes no job.
@@ -65,6 +65,8 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       attestation: str(s.attestation), versionLabel: str(s.versionLabel)?.slice(0, 120),
       documentDate: date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : undefined,
       ...(s.prepared === true ? { prepared: true } : {}),
+      // Fast import C5: an official document kept as evidence only (never research), never read for values.
+      ...(s.evidenceOnly === true && declaredKind !== "RESEARCH" ? { evidenceOnly: true } : {}),
     });
   }
 

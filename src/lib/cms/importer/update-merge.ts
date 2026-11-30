@@ -24,7 +24,7 @@ import type { AgeCriteria, CmsRecruitmentPost, CmsSelectionInformation, CmsSelec
 import type { ExamStage } from "@/types";
 import type { ExtractedValue, Proposal } from "@/lib/cms/importer/proposal";
 import type { FoundLink } from "@/lib/cms/importer/links";
-import { hostOf, originFor } from "@/lib/cms/importer/trusted-domains";
+import { originForUrl } from "@/lib/cms/importer/trusted-domains";
 import { fieldDef } from "@/lib/cms/importer/fields";
 import { readFeeLines, legacyFees, feeKey } from "@/lib/cms/importer/fee-table";
 import { findTarget, squash, type Context, type StageItem, type UpdateReading } from "@/lib/cms/importer/update-format";
@@ -172,7 +172,9 @@ export function mergeUpdate(input: { record: RecruitmentRecord | null; reading: 
       s.dateIso = it.dateIso;
       if (it.dateEndIso) s.dateEndIso = it.dateEndIso; else delete s.dateEndIso;
       if (it.dateDisplay) s.dateDisplay = it.dateDisplay; else delete s.dateDisplay;
-      if (source) s.dateProvenance = source.slice(0, 200);
+      // Fast import C6: the editor keeps at most 120 characters of a date's source; a longer "Source:" line is
+      // shortened here, never left to make the editor refuse the whole Exam Stages change.
+      if (source) s.dateProvenance = source.length > 120 ? `${source.slice(0, 119).trimEnd()}…` : source;
     } else if (it.dateDisplay) s.dateDisplay = it.dateDisplay;
     if (it.notes) s.notes = it.notes;
     if (it.noticeUrl) s.noticeUrl = it.noticeUrl;
@@ -508,7 +510,7 @@ export function mergeUpdate(input: { record: RecruitmentRecord | null; reading: 
   function mergeLinks() {
     const onJob = record?.links ?? [];
     for (const l of reading.links) {
-      const origin = originFor(input.organizationId, hostOf(l.url));
+      const origin = originForUrl(input.organizationId, l.url);
       const official = (origin.role === "AUTHORITY" || origin.role === "PARTNER") && l.flags.every((f) => f === "tracking removed");
       out.links.push({ type: l.type, label: l.label.slice(0, 120), url: l.url, official, flags: l.flags, context: l.quote, ...(l.appliesTo ? { appliesTo: l.appliesTo } : {}) });
       const existing = onJob.find((x) => x.url === l.url);

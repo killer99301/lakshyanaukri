@@ -95,6 +95,21 @@ export function showValue(value: unknown, fieldPath?: string): string {
     }).join("\n");
   }
   if (fieldPath === "conditions" && Array.isArray(value)) return (value as string[]).map((n, i) => `${i + 1}. ${n}`).join("\n");
+  // Fast import C1/C2: eligibility post by post — each post's qualifications, experience and pay, as they will be saved.
+  if (fieldPath === "eligibility" && Array.isArray(value) && (value as Array<{ experience?: unknown; payScale?: unknown }>).some((p) => p.experience || p.payScale)) {
+    return (value as Array<{ post: string; qualification?: string[]; experience?: string[]; payScale?: string }>).map((p) => [
+      `${p.post}:`,
+      ...(p.qualification ?? []).map((q) => `  • ${q}`),
+      ...(p.experience?.length ? [`  Experience: ${p.experience.join("; ")}`] : []),
+      ...(p.payScale ? [`  Pay: ${p.payScale}`] : []),
+    ].join("\n")).join("\n");
+  }
+  // Fast import C3: the job's listing details, as the jobs list and search show them.
+  if (fieldPath === "classification" && value && typeof value === "object") {
+    const c = value as { qualification?: string; category?: string; state?: string; shortDescription?: string };
+    return [c.qualification ? `Qualification: ${c.qualification}` : "", c.category ? `Category: ${c.category}` : "", c.state ? `Location: ${c.state}` : "",
+      c.shortDescription ? `Short description: ${c.shortDescription}` : ""].filter(Boolean).join("\n");
+  }
   // Ages: the overall range if there is one, upper ages as printed, then each post with its own rules.
   if (fieldPath === "age" && value && typeof value === "object") {
     const a = value as AgeCriteria;

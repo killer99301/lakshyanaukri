@@ -8,7 +8,7 @@
 
 import type { RecruitmentLinkType } from "@/types/recruitment-record";
 import { guessLinkType } from "@/lib/cms/link-guess";
-import { hostOf, originFor } from "@/lib/cms/importer/trusted-domains";
+import { hostOf, originForUrl } from "@/lib/cms/importer/trusted-domains";
 
 const TRACKING = /^(utm_[a-z]+|fbclid|gclid|mc_cid|mc_eid|igshid|ref_src|_ga)$/i;
 
@@ -88,7 +88,7 @@ export function linksInText(text: string, organizationId: string): FoundLink[] {
     const raw = m.raw.replace(/[.,;:]+$/, "");
     const url = cleanUrl(raw);
     if (!url || out.has(url)) continue;
-    const origin = originFor(organizationId, hostOf(url));
+    const origin = originForUrl(organizationId, url);
     const flags = linkFlags(url, raw);
     let type = guessLinkType(url) ?? (origin.role === "AUTHORITY" && new URL(url).pathname.length <= 1 ? "OFFICIAL_WEBSITE" : "OTHER");
     // A partner's site (the apprenticeship or exam portal) is neither the
@@ -123,7 +123,7 @@ export function sourceOwnLink(address: string | null | undefined, declaredKind: 
   const type = declaredKind === "OFFICIAL_NOTIFICATION" ? "OFFICIAL_NOTIFICATION" : declaredKind === "OFFICIAL_CORRIGENDUM" ? "CORRIGENDUM" : null;
   const url = type && address ? cleanUrl(address) : null;
   if (!type || !url) return null;
-  const origin = originFor(organizationId, hostOf(url));
+  const origin = originForUrl(organizationId, url);
   const flags = linkFlags(url, address!);
   return {
     type, label: LABEL[type], url,
