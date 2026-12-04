@@ -35,6 +35,7 @@ import { authorityCovers, hostOf, originFor } from "@/lib/cms/importer/trusted-d
 import { buildApplyPayload, blankRecord, editorValue } from "@/lib/cms/importer/apply-build";
 import { mergeTables, readVacancyTables, tableFromSplit } from "@/lib/cms/importer/vacancy-tables";
 import { applyPackageChecks } from "@/lib/cms/importer/fast-import";
+import { AGE_NOT_READ } from "@/lib/cms/importer/post-age-table";
 import { joinPastedTables, readPastedTables } from "@/lib/cms/importer/pasted-tables";
 import { heldStatus, heldTablesOf, type HeldNote, type HeldStatus, type HeldTable } from "@/lib/cms/importer/held-tables";
 import { readRemovals, type RemovalReading } from "@/lib/cms/importer/post-removal";
@@ -714,10 +715,17 @@ export async function assemblePreview(opts: {
   proposal.warnings.unshift(...(opts.unavailable ?? []).map((u) =>
     `${u.url} (${KIND_LABEL[u.declaredKind] ?? u.declaredKind}) could not be read: ${u.reason.replace(/\.$/, "")}. Nothing from it is in this preview, and it is not kept as a source. To add it, download it and upload it, or copy its text and paste it.`));
 
+  // Fast import D1: the text prints an age limit and no age was read from it — said at the top, never left out quietly.
+  const ageNotRead = proposal.items.some((i) => i.fieldPath === "age") ? undefined
+    : sources.flatMap((s) => s.reading.refused ?? []).find((r) => r.fieldPath === "age" && r.reason.startsWith(AGE_NOT_READ));
+  if (ageNotRead) {
+    proposal.warnings.unshift(`Age limit not read: the text gives an age limit, but code could not read any age from it, so this draft would have no age limit. Enter the age limits from the notice in the job editor before publishing. (${ageNotRead.reason.slice(AGE_NOT_READ.length + 2).replace(/ — enter .*$/, "")})`);
+  }
+
   // Fast import C7: a prepared package read by code only — values that pass its checks start ticked, the rest are
   // left for the admin with the reason said; nothing replacing a value already on the job is ticked here.
   const packageCheck = opts.readMode === "CODE_ONLY" && sources.some((s) => s.summary.prepared === true) && sources.every((s) => !s.reading.lnUpdate)
-    ? applyPackageChecks(proposal) : null;
+    ? applyPackageChecks(proposal, { notRead: ageNotRead ? ["the age limit"] : [] }) : null;
   if (packageCheck) proposal.warnings.unshift(...packageCheck.notes);
 
   // Keys for the duplicate lock and check of a new job.

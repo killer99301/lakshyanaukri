@@ -21,6 +21,7 @@ const S = {
   D: "D: contradictions and doubts stay for the admin",
   E: "E: evidence-only sources and trusted sites",
   F: "F: updates to a live job keep the public version (C6)",
+  G: "G: D1 — post-wise ages that print only the upper age (NTPC), and an age the text gives but code cannot read",
 };
 expectChecks(S.A, [
   "A1 the preview is made by code only: no AI request",
@@ -62,6 +63,14 @@ expectChecks(S.F, [
   "F2 the stage's date source is shortened to 120 characters, and the save succeeds",
   "F3 an LN Update that removes one link and adds another saves in one go",
   "F4 the live job's public snapshot is unchanged by both saves",
+]);
+expectChecks(S.G, [
+  "G1 NTPC: the age is offered post by post, each post's maximum (45, 42, 40) and no minimum",
+  "G2 the missing date the age is counted on is said on the age item",
+  "G3 saved in one save with the default ticks: the draft holds the three upper ages, no minimum",
+  "G4 an age table code cannot read: the top of the review warns, and the count of what is left is not zero",
+  "G5 the publication review of that draft says the age limit is missing",
+  "G6 a range table (SBI /31) still reads 27-37, 26-36, 24-32, and its review has no age warning",
 ]);
 
 const Y = 2096;
@@ -178,6 +187,40 @@ Qualification: Graduate (any discipline) from a recognised University
 Post Name: Manager (Security) / Deputy Manager (Security)
 Age Limit: Minimum 25 years, Maximum 40 years as on 31 Oct ${Y}
 Application Fee: General/EWS/OBC Rs. 750, SC/ST Nil`;
+
+const NTPC = `TEST RECORD NTPC Recruitment ${Y} – Experienced Professionals in Finance and HR (Advt. No. 21/96)
+
+Basic Information
+Organisation: NTPC Limited
+Advertisement No.: 21/96
+
+Important Dates
+Online Application Starts: 10 Jan ${Y}
+Last Date to Apply: 24 Jan ${Y}
+
+Vacancy table:
+| Post | UR | OBC | SC | ST | EWS | Total |
+| Senior Manager (Finance) | 4 | 2 | 1 | 0 | 1 | 8 |
+| Manager (Finance) | 6 | 3 | 2 | 1 | 1 | 13 |
+| Deputy Manager (HR) | 3 | 2 | 1 | 1 | 0 | 7 |
+| Total | 13 | 7 | 4 | 2 | 2 | 28 |
+
+Post-wise age limit
+Name of Post | Age Limit
+1. Senior Manager (Finance) 45 years
+2. Manager (Finance) 42 years
+3. Deputy Manager (HR) 40 years
+
+Eligibility
+| Post | Qualification | Experience |
+| Senior Manager (Finance) | CA or CMA from ICAI | 12 years post-qualification in finance and accounts |
+| Manager (Finance) | CA or CMA from ICAI | 9 years post-qualification in finance and accounts |
+| Deputy Manager (HR) | Graduate with a 2-year MBA in HR; minimum 60% | 7 years post-qualification in HR |
+
+Application Fee: General/EWS/OBC Rs. 300, SC/ST/PwBD/Ex-Servicemen Nil
+
+Important Links
+Official Website: https://ntpc.co.in/careers`;
 
 (async () => {
   const { pg, token, adminId } = await boot();
@@ -402,6 +445,34 @@ Remove: Link: https://ssc.gov.in/portal1`;
     { errF3, links: jobF3?.links.map((l) => l.url), items: f3.prop?.items.map((i) => [i.fieldPath, i.kind]) });
   const snap1 = await snap();
   check("F4 the live job's public snapshot is unchanged by both saves", snap1.n === snap0.n && snap1.h === snap0.h && snap0.n === 1, { snap0, snap1 });
+
+  // ── G ──
+  section(S.G);
+  const g1 = await preview([pkg(NTPC)], { org: "ntpc", name: "NTPC Limited", title: `TEST RECORD NTPC Experienced ${Y}` });
+  const ageG = item(g1.prop, "age");
+  const pw = (ageG?.value as { postWise?: Array<{ post: string; min?: number; max?: number }> } | undefined)?.postWise ?? [];
+  check("G1 NTPC: the age is offered post by post, each post's maximum (45, 42, 40) and no minimum",
+    JSON.stringify(pw.map((p) => [p.post, p.min ?? null, p.max])) === JSON.stringify([["Senior Manager (Finance)", null, 45], ["Manager (Finance)", null, 42], ["Deputy Manager (HR)", null, 40]]) && pw.every((p) => !("min" in p)), { status: g1.status, pw, error: g1.error });
+  check("G2 the missing date the age is counted on is said on the age item", !!ageG && ageG.flags.some((f) => /no date the age is counted on/.test(f)), ageG?.flags);
+  let jobG = null;
+  try { const sg = g1.prop ? await saveTicked(g1.importId, g1.prop) : null; jobG = sg ? await getRecruitmentById(sg.recruitmentId) : null; } catch (e) { console.log("   save error:", (e as Error).message); }
+  const savedPw = (jobG?.age?.value as { postWise?: Array<{ post: string; min?: number; max?: number }> } | undefined)?.postWise ?? [];
+  check("G3 saved in one save with the default ticks: the draft holds the three upper ages, no minimum",
+    !!jobG && jobG.draftState === "DRAFT" && savedPw.map((p) => p.max).join(",") === "45,42,40" && savedPw.every((p) => p.min === undefined), { state: jobG?.draftState, savedPw, ticked: ageG?.defaultTicked });
+  const unreadable = NTPC.replace(/ (45|42|40) years$/gm, " as per the notice").replace("Advt. No. 21/96", "Advt. No. 22/96").replace("Advertisement No.: 21/96", "Advertisement No.: 22/96");
+  const g4 = await preview([pkg(unreadable)], { org: "ntpc", name: "NTPC Limited", title: `TEST RECORD NTPC Unreadable Age ${Y}` });
+  const top = g4.prop?.warnings ?? [];
+  const countNote = top.find((w) => /^Prepared package checked/.test(w)) ?? "";
+  check("G4 an age table code cannot read: the top of the review warns, and the count of what is left is not zero",
+    !item(g4.prop, "age") && top.some((w) => /^Age limit not read: .*Post-wise age limit/.test(w)) && !/; 0 left for you to decide/.test(countNote) && /Not read, so not in the draft: the age limit/.test(countNote), { top, error: g4.error });
+  let jobG4 = null;
+  try { const s4 = g4.prop ? await saveTicked(g4.importId, g4.prop) : null; jobG4 = s4 ? await getRecruitmentById(s4.recruitmentId) : null; } catch (e) { console.log("   save error:", (e as Error).message); }
+  const reviewG4 = jobG4 ? await buildPublicationReview(jobG4, `${Y}-01-05`) : null;
+  check("G5 the publication review of that draft says the age limit is missing", !!reviewG4 && JSON.stringify(reviewG4).includes("Age limit"), reviewG4 && Object.keys(reviewG4));
+  const g6 = await preview([pkg(sbi31().replace(/\/31/g, "/61"))], { org: "sbi", name: "State Bank of India", title: `TEST RECORD SBI Ranges ${Y}` });
+  const r6 = ((item(g6.prop, "age")?.value as { postWise?: Array<{ min?: number; max?: number }> } | undefined)?.postWise ?? []).map((p) => `${p.min}-${p.max}`).join(",");
+  check("G6 a range table (SBI /31) still reads 27-37, 26-36, 24-32, and its review has no age warning",
+    r6 === "27-37,26-36,24-32" && !(g6.prop?.warnings ?? []).some((w) => /^Age limit not read/.test(w)), { r6, warnings: g6.prop?.warnings });
 
   globalThis.fetch = outside;
   summary();

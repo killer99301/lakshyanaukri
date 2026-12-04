@@ -38,7 +38,8 @@ const tickable = (i: ProposalItem) => !i.conflict && (i.action === "FILL" || i.a
 /** A reader's doubt, a split that does not add up, or a post with no age: never ticked by the package check. */
 const doubted = (i: ProposalItem) => i.doubtful === true || i.flags.some((f) => /^the posts add up to|^no age was read for/.test(f));
 
-export function applyPackageChecks(proposal: Proposal): PackageCheckResult {
+/** notRead (D1): what the text gives but code could not read at all (no item to show), counted with what is left. */
+export function applyPackageChecks(proposal: Proposal, opts: { notRead?: string[] } = {}): PackageCheckResult {
   const res: PackageCheckResult = { ticked: 0, unticked: 0, notes: [] };
   const untick = (i: ProposalItem, why: string) => { flag(i, why); if (i.defaultTicked) { i.defaultTicked = false; res.unticked++; } };
   const tick = (i: ProposalItem, why: string) => {
@@ -113,6 +114,10 @@ export function applyPackageChecks(proposal: Proposal): PackageCheckResult {
 
   // ── Everything that stays for the admin is said once, at the top ──
   const left = items.filter((i) => !i.defaultTicked && i.action !== "MATCHES");
-  res.notes.push(`Prepared package checked: ${items.filter((i) => i.defaultTicked).length} value${items.filter((i) => i.defaultTicked).length === 1 ? "" : "s"} ticked after the checks; ${left.length} left for you to decide (each says why). Nothing is published from here.`);
+  const notRead = opts.notRead ?? [];
+  const ticked = items.filter((i) => i.defaultTicked).length;
+  // D1: never "0 left" while the text gives something code could not read.
+  const unread = notRead.length ? ` Not read, so not in the draft: ${notRead.join(", ")} (${notRead.length} more for you to enter in the job editor).` : "";
+  res.notes.push(`Prepared package checked: ${ticked} value${ticked === 1 ? "" : "s"} ticked after the checks; ${left.length + notRead.length} left for you to decide (each says why).${unread} Nothing is published from here.`);
   return res;
 }

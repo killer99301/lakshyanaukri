@@ -27,7 +27,7 @@ import { readArticleInBatches, type ArticleReading, type ReadingCoverage } from 
 import type { ExtractedValue } from "@/lib/cms/importer/proposal";
 import { readPatternTables, statedCoverage, type PatternCoverage } from "@/lib/cms/importer/pattern-tables";
 import { relaxationMembers, statedRelaxations } from "@/lib/cms/importer/age-relaxations";
-import { readPostAgeTable } from "@/lib/cms/importer/post-age-table";
+import { readPostAgeTable, ageSectionLine, AGE_NOT_READ } from "@/lib/cms/importer/post-age-table";
 import { readLabelledLines } from "@/lib/cms/importer/prepared-fields";
 import { FLAG_LABEL_PATHS } from "@/lib/cms/importer/fields";
 import { statesVacancyCount, vacancyCountLine } from "@/lib/cms/importer/vacancy-count";
@@ -267,9 +267,11 @@ export function combineReading(opts: {
       const level = r.group?.replace(/\s*\(.*$/, "") ?? null;
       const post = names.filter((n) => n === r.post).length > 1 && level ? `${r.post} — ${level}` : r.post;
       const page = pageOf(plain, r.quote);
-      return { post, min: r.min, max: r.max, evidence: [{ about: "post", value: post, quote: r.quote, page }, { about: "min", value: String(r.min), quote: r.quote, page }, { about: "max", value: String(r.max), quote: r.quote, page }] };
+      // D1: a row that prints only the upper age keeps no minimum (none is invented).
+      return { post, ...(r.min !== undefined ? { min: r.min } : {}), max: r.max,
+        evidence: [{ about: "post", value: post, quote: r.quote, page }, ...(r.min !== undefined ? [{ about: "min", value: String(r.min), quote: r.quote, page }] : []), { about: "max", value: String(r.max), quote: r.quote, page }] };
     });
-    const ranges = new Set(postTable.rows.map((r) => `${r.min}-${r.max}`));
+    const ranges = new Set(postTable.rows.map((r) => `${r.min ?? ""}-${r.max}`));
     const next: AgeCriteria = { ...before, postWise };
     if (before.postWise?.length) refused.push({ fieldPath: "age", reason: `the reading's ${before.postWise.length} post-wise age rows are set aside: the notice's own table of posts gives each post's age (${postWise.length} posts, read by code)` });
     if (ranges.size > 1) {
@@ -278,13 +280,16 @@ export function combineReading(opts: {
       delete next.max;
     } else {
       [next.min, next.max] = postTable.rows[0] ? [postTable.rows[0].min, postTable.rows[0].max] : [next.min, next.max];
+      if (next.min === undefined) delete next.min;
     }
     for (const u of postTable.unread) {
       refused.push({ fieldPath: "age", reason: `post ${u.serial}${u.group ? ` (${u.group})` : ""}, “${u.text.slice(0, 100)}”: no age in its own row of the table of posts (a merged cell?); not given another post's range — enter it from the notice` });
     }
     const quote = postTable.rows[0].quote;
-    if (at >= 0) values[at] = { ...values[at], value: next };
-    else values.push({ fieldPath: "age", value: next, quote, page: pageOf(plain, quote) });
+    const upperOnly = postTable.rows.filter((r) => r.min === undefined).length;
+    const tableNotes = upperOnly ? [`${upperOnly === postTable.rows.length ? "every post" : `${upperOnly} of ${postTable.rows.length} posts`}: only the upper age is printed — no minimum age is given or assumed`] : [];
+    if (at >= 0) values[at] = { ...values[at], value: next, ...(tableNotes.length ? { notes: [...(values[at].notes ?? []), ...tableNotes] } : {}) };
+    else values.push({ fieldPath: "age", value: next, quote, page: pageOf(plain, quote), notes: ["post by post, from the text's table of posts (read by code)", ...tableNotes] });
   }
 
   // Relaxations the notice prints as a lettered list (UPSC) or a coded table (SSC), read by code: a group the
@@ -304,12 +309,35 @@ export function combineReading(opts: {
   // Still no date, and the notice prints it in its age heading ("5. Age limit (As on 01-08-2026):", SSC CGL, where
   // the ages come from the table of posts): read by code from that one heading, when it prints exactly one date.
   const ageThen = ageAt >= 0 ? (values[ageAt].value as AgeCriteria) : null;
+  let ageDates: string[] = [];
   if (ageThen && !ageThen.asOf) {
-    const headings = plain.split("\n").map((l) => l.trim()).filter((l) => /^(?:\d+(?:\.\d+)*\.?\s+)?age\s*limits?\b[^\n]{0,20}\(?\s*as\s+(?:on|of)\b/i.test(l) && l.length <= 120);
+    // D1: "Post-wise age limit (as on …)" is an age heading too.
+    const headings = plain.split("\n").map((l) => l.trim()).filter((l) => /^(?:\d+(?:\.\d+)*\.?\s+)?(?:post[\s-]*wise\s+)?age\s*limits?\b[^\n]{0,20}\(?\s*as\s+(?:on|of)\b/i.test(l) && l.length <= 120);
     const dates = [...new Set(headings.flatMap((h) => parseDatesInText(h)))];
+    ageDates = dates;
     if (headings.length >= 1 && dates.length === 1) {
       values[ageAt] = { ...values[ageAt], value: { ...ageThen, asOf: dates[0], evidence: [...(ageThen.evidence ?? []), { about: "asOf (read by code, from the age heading)", value: dates[0], quote: headings[0], page: pageOf(plain, headings[0]) }] } };
     }
+  }
+  // D1: the date the age is counted on is said when it is missing or unclear, never guessed.
+  if (ageAt >= 0) {
+    const a = values[ageAt].value as AgeCriteria;
+    const notes = values[ageAt].notes ?? [];
+    const hasAge = a.min !== undefined || a.max !== undefined || (a.postWise ?? []).some((p) => p.min !== undefined || p.max !== undefined);
+    const dated = !!a.asOf || ((a.postWise ?? []).length > 0 && (a.postWise ?? []).every((p) => !!p.asOf));
+    const quoteDates = !dated ? [...new Set(parseDatesInText(values[ageAt].quote ?? ""))] : [];
+    const several = [...new Set([...ageDates, ...quoteDates])];
+    if (hasAge && !dated) {
+      const note = several.length > 1
+        ? `the text gives more than one date near the age (${several.join(", ")}): none is used as the date the age is counted on — enter the right one from the notice`
+        : "the text gives no date the age is counted on — enter it from the notice";
+      if (!notes.some((n) => /date the age is counted on/.test(n))) values[ageAt] = { ...values[ageAt], notes: [...notes, note] };
+    }
+  } else {
+    // D1: the text prints an age limit (a heading, a line or a table) and no age was read from it: said, so the
+    // draft is never shown as complete without one.
+    const line = ageSectionLine(plain);
+    if (line) refused.push({ fieldPath: "age", reason: `${AGE_NOT_READ}: “${line.slice(0, 120)}” — enter the age limits from the notice in the job editor` });
   }
   const listed = ageAt >= 0 ? statedRelaxations(plain) : [];
   if (listed.length) {
