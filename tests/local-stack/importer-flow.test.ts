@@ -117,7 +117,9 @@ function fakeGemini(prompt: string): J {
   check("…the research value is flagged as research only", closeRes?.flags.some((f) => /research only/.test(f)) === true, closeRes?.flags);
   check("age and eligibility proposed from the PDF, ticked", item("age")?.defaultTicked === true && item("eligibility")?.defaultTicked === true);
   const nats = items.find((i) => i.kind === "LINK" && (i.value as J).url === "https://nats.education.gov.in/");
-  check("NATS link from the PDF: official (listed partner), ticked", (nats?.value as J)?.official === true && nats?.defaultTicked === true, nats);
+  // D2 (owner, 5 Dec 2026): a listed application partner is ticked, never "official" (run by another body).
+  check("NATS link from the PDF: listed application partner, ticked, never official", (nats?.value as J)?.official === false && nats?.defaultTicked === true
+    && nats.flags.some((f) => /application site listed for this organisation — run by another body/.test(f)), nats);
   const blog = items.find((i) => i.kind === "LINK" && String((i.value as J).url).includes("bfsissc.com/blog2"));
   check("ChatGPT's blog link: tracking removed, flagged, not ticked", !!blog && !String((blog.value as J).url).includes("utm_") && !blog.defaultTicked && blog.flags.some((f) => /blog/.test(f)), blog);
   const sources = (preview.proposal as unknown as { meta: { sources: Array<J> } }).meta.sources;
