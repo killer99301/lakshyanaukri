@@ -96,6 +96,31 @@ test("P08 an Apply link on an unlisted site is a warning, an official one is not
   assert.equal(own.links.applyOnline.standing, "AUTHORITY");
 });
 
+test("P08b D2: SBI Fire's checked IBPS page is established only on the job of its notification", () => {
+  const sbi = (num: string | null) => record({
+    identity: { organizationId: "sbi", organizationName: "State Bank of India", recruitmentYear: 2099, govType: "PSU",
+      title: { value: "SBI TEST 2099", status: "PENDING", evidenceIds: [], conflict: false, manuallyEdited: true },
+      ...(num ? { notificationNumber: { value: num, status: "PENDING", evidenceIds: [], conflict: false, manuallyEdited: true } } : {}) },
+    links: [{ type: "APPLY_ONLINE", label: "Apply", url: "https://ibpsreg.ibps.in/sbiameoct26/", official: false }],
+  });
+  const q = (num: string | null) => assembleReview(input({ record: sbi(num) })).warnings.some((w) => w.code === "QUESTIONABLE_APPLY_URL");
+  assert.equal(q("CRPD/SCO/2026-27/29"), false, "SBI Fire's own notification");
+  assert.equal(q("CRPD/SCO/2026-27/30"), true, "another SBI notification");
+  assert.equal(q(null), true, "no notification number");
+});
+
+test("P08c D1: an age limit with no date it is counted on is warned (amber) before publishing; a dated or DOB-window age is not", () => {
+  const f = (v: unknown) => ({ value: v, status: "PENDING", evidenceIds: [], conflict: false, manuallyEdited: true });
+  const warned = (age: unknown) => assembleReview(input({ record: record({ age: f(age) }) })).warnings.some((w) => w.code === "AGE_DATE_MISSING");
+  const up = [{ post: "Senior Manager", max: 45 }, { post: "Manager", max: 42 }];
+  assert.equal(warned({ relaxations: [], postWise: up }), true, "upper-only post-wise ages, no date (NTPC)");
+  assert.equal(warned({ min: 21, max: 30, relaxations: [] }), true, "a range with no date");
+  assert.equal(warned({ min: 21, max: 30, asOf: "2099-08-01", relaxations: [] }), false, "dated");
+  assert.equal(warned({ relaxations: [], postWise: up.map((p) => ({ ...p, asOf: "2099-08-01" })) }), false, "every post dated");
+  assert.equal(warned({ relaxations: [], bornFrom: "2070-01-02", bornTo: "2078-01-01" }), false, "a date-of-birth window");
+  assert.equal(assembleReview(input()).warnings.some((w) => w.code === "AGE_DATE_MISSING"), false, "no age at all: the missing-detail check covers it");
+});
+
 test("P09 the fingerprint: stable for the same job; changes with an edit, a new claim, a new document or a new day", () => {
   const base = assembleReview(input()).reviewHash;
   assert.equal(assembleReview(input()).reviewHash, base);

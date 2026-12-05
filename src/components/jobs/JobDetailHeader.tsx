@@ -58,7 +58,8 @@ export const JobDetailHeader: React.FC<JobDetailHeaderProps> = ({
   const updated = pageUpdatedLabel(job);
   const site = publicLinkWords(job.organizationId, job.links.website, "website");
   const notice = publicLinkWords(job.organizationId, "notification" in job.links ? job.links.notification : undefined, "notification");
-  const apply = publicLinkWords(job.organizationId, job.links.apply, "apply");
+  // D2: a registration page run by another body is "Apply Online" only on the recruitment it was checked for.
+  const apply = publicLinkWords(job.organizationId, job.links.apply, "apply", { notificationNumber: job.type === "government" ? job.notificationNumber : undefined });
   // An aggregator is never the Apply button (P2); without an application link the website is named by its standing.
   const applyHref = job.links.apply && apply.asApply ? job.links.apply : job.type === "government" ? job.links.website : undefined;
   const portals = job.type === "government" && job.applyPortals && job.applyPortals.length > 1 ? job.applyPortals.length : 0;

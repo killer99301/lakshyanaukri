@@ -21,7 +21,7 @@ import { metaChanges } from "@/lib/cms/announcement-correction";
 import { validateRecord } from "@/lib/cms/validation";
 import { canonicalJson, valueHash } from "@/lib/cms/importer/evidence-text";
 import { originFor, originForUrl, type OriginRole } from "@/lib/cms/importer/trusted-domains";
-import { isAggregatorHost } from "@/lib/public-link-labels";
+import { isAggregatorHost, verifiedApplicationPage } from "@/lib/public-link-labels";
 import { CRITICAL_FIELDS, fieldDef } from "@/lib/cms/importer/fields";
 import type { FieldClass } from "@/lib/cms/importer/classify";
 import { groupByMeaning, leavesOut, type DisagreementKind } from "@/lib/cms/importer/same-meaning";
@@ -183,7 +183,18 @@ export function assembleReview(input: ReviewInput): PublicationReview {
   const warnings: ReviewWarning[] = [];
   if (input.officialDocuments === 0 && !officialSourceLink) warnings.push({ code: "NO_OFFICIAL_SOURCE", text: "No official source: no document or link from the recruiting body's own site" });
   if (applyOnline.state === "NONE") warnings.push({ code: "NO_APPLY_LINK", text: "No Apply Online link: the page will show no Apply button" });
-  if (applyOnline.url && applyOnline.standing !== "AUTHORITY" && applyOnline.standing !== "PARTNER" && !isAggregatorHost(applyOnline.host)) {
+  // D1 (owner, 4–5 Dec 2026): an age limit with no date it is counted on is said here every time, so it is not lost after
+  // the import (where the package count can read "0 left"). A date-of-birth window needs no date.
+  const age = record.age?.value;
+  const posts = age?.postWise ?? [];
+  const hasAge = !!age && (age.min != null || age.max != null || (age.categoryMax?.length ?? 0) > 0 || posts.some((p) => p.min != null || p.max != null));
+  const dated = !!age?.asOf || (posts.length > 0 && posts.every((p) => !!p.asOf || !!p.bornFrom || !!p.bornTo));
+  if (hasAge && !dated && !age?.bornFrom && !age?.bornTo) {
+    warnings.push({ code: "AGE_DATE_MISSING", text: "Age limit: the date the age is counted on is not given. Enter it from the notice (Eligibility & Age); without it, visitors' age checks cannot be exact" });
+  }
+  // D2: a registration page checked for this job's own notification is established for it (VERIFIED_APPLICATION_PAGES).
+  const checkedPage = !!applyOnline.url && !!verifiedApplicationPage(orgId, applyOnline.url, record.identity.notificationNumber?.value);
+  if (applyOnline.url && applyOnline.standing !== "AUTHORITY" && applyOnline.standing !== "PARTNER" && !checkedPage && !isAggregatorHost(applyOnline.host)) {
     warnings.push({ code: "QUESTIONABLE_APPLY_URL", text: `The Apply Online link's site (${applyOnline.host ?? "unknown"}) is not established for this organisation` });
   }
   if (applyOnline.url && applyOnline.state !== "VERIFIED") warnings.push({ code: "APPLY_NOT_CHECKED", text: "The Apply Online link is not checked against an official document" });

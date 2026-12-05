@@ -52,6 +52,11 @@ export interface FoundLink {
   context: string;
   /** Who uses this link ("ITI trade apprentices"), when the source says so (CMS 2.0 U2). */
   appliesTo?: string;
+  /**
+   * D2: an https Apply Online address on a site listed for this organisation as its application partner (the
+   * NATS portal, UPSC's ORA): offered ticked like the body's own, but never "official" — it is run by another body.
+   */
+  partnerApply?: boolean;
 }
 
 const LABEL: Record<string, string> = {
@@ -102,11 +107,15 @@ export function linksInText(text: string, organizationId: string): FoundLink[] {
     const at = m.index;
     const label = labelBefore(text, at);
     if (label && (type === "OFFICIAL_WEBSITE" || type === "OTHER")) type = label;
+    const clean = flags.every((f) => f === "tracking removed");
+    const partnerApply = type === "APPLY_ONLINE" && origin.role === "PARTNER" && origin.purposes.includes("application") && url.startsWith("https://") && clean;
     out.set(url, {
       type,
       label: LABEL[type] ?? "Link",
       url,
-      official: (origin.role === "AUTHORITY" || origin.role === "PARTNER") && flags.every((f) => f === "tracking removed"),
+      // D2 (owner, 4 Dec 2026): only the body's own site is "official"; a partner platform never is.
+      official: origin.role === "AUTHORITY" && clean,
+      ...(partnerApply ? { partnerApply: true } : {}),
       flags,
       context: text.slice(Math.max(0, at - 80), at + (m.bare ?? raw).length + 40).replace(/\s+/g, " ").trim(),
     });
@@ -127,7 +136,7 @@ export function sourceOwnLink(address: string | null | undefined, declaredKind: 
   const flags = linkFlags(url, address!);
   return {
     type, label: LABEL[type], url,
-    official: (origin.role === "AUTHORITY" || origin.role === "PARTNER") && flags.every((f) => f === "tracking removed"),
+    official: origin.role === "AUTHORITY" && flags.every((f) => f === "tracking removed"), // D2: a partner is never "official"
     flags, context: "The address this document came from",
   };
 }

@@ -17,7 +17,9 @@ test("IC02 blogs and portals flagged; official only for a listed host", () => {
   assert.ok(linkFlags("https://bfsissc.com/blog2/post.php?slug=x", "https://bfsissc.com/blog2/post.php?slug=x&utm_source=chatgpt.com").includes("looks like a blog or article, not an apply page"));
   const found = linksInText("Apply at https://nats.education.gov.in/ and see https://www.bankersadda.com/lic-hfl-apprentice-recruitment-2026/ or https://cdn.lichousing.com/2026/10/Notice.pdf.", "lic-hfl");
   const by = (host: string) => found.find((l) => l.url.includes(host))!;
-  assert.equal(by("nats").official, true);
+  // D2 (owner, 4 Dec 2026): the NATS portal is LIC HFL's listed application partner: offered as Apply Online, never "official".
+  assert.equal(by("nats").official, false);
+  assert.equal(by("nats").partnerApply, true);
   assert.equal(by("bankersadda").official, false);
   assert.ok(by("bankersadda").flags.some((f) => /portal/.test(f)));
   assert.equal(by("lichousing").type, "OFFICIAL_NOTIFICATION");

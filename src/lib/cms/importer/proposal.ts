@@ -264,6 +264,8 @@ export function buildProposal(input: {
   // ── Links, one item per address ──
   const seen = new Set<string>();
   const onJob = new Set((input.currentLinks ?? []).map((l) => l.url));
+  const partnerApplyIds = new Set<string>(); // D2: Apply Online on a listed application partner's site
+
   for (const ex of input.extractions) {
     for (const l of ex.links) {
       if (seen.has(l.url)) continue;
@@ -271,8 +273,10 @@ export function buildProposal(input: {
       const fieldPath = `links#${l.type}`;
       const value = { type: l.type, label: l.label, url: l.url, official: l.official, ...(l.appliesTo ? { appliesTo: l.appliesTo } : {}) };
       const blocking = l.flags.filter((f) => f !== "tracking removed");
+      const id = `l:${shortHash(fieldPath, value)}`;
+      if (l.partnerApply) partnerApplyIds.add(id);
       items.push({
-        id: `l:${shortHash(fieldPath, value)}`,
+        id,
         kind: "LINK",
         fieldPath,
         label: fieldDef(fieldPath).label,
@@ -281,9 +285,10 @@ export function buildProposal(input: {
         action: onJob.has(l.url) ? "MATCHES" : "FILL",
         conflict: false,
         supersedes: [],
-        // Ticked only for an address on the organisation's trusted list.
-        defaultTicked: l.official && blocking.length === 0 && ex.retrieval.declaredKind !== "RESEARCH",
-        flags: [...l.flags, ...(ex.retrieval.declaredKind === "RESEARCH" ? ["found in research text"] : [])],
+        // Ticked only for an address on the organisation's own site, or (D2) its listed application partner's.
+        defaultTicked: (l.official || l.partnerApply === true) && blocking.length === 0 && ex.retrieval.declaredKind !== "RESEARCH",
+        flags: [...l.flags, ...(ex.retrieval.declaredKind === "RESEARCH" ? ["found in research text"] : []),
+          ...(l.partnerApply ? [`on ${new URL(l.url).hostname}, the application site listed for this organisation — run by another body, not its own site`] : [])],
       });
     }
   }
@@ -354,7 +359,8 @@ export function buildProposal(input: {
   if (!hasOfficial("OFFICIAL_NOTIFICATION")) {
     warnings.push("No notification link from the recruiting body's own site was found. You can add its notice (PDF or page) as a source or link; the publication review will tell you what is unconfirmed, and you decide whether to publish.");
   }
-  if (!hasOfficial("APPLY_ONLINE")) {
+  // D2: an Apply Online link on the organisation's listed application partner answers this too (it is not "official").
+  if (!hasOfficial("APPLY_ONLINE") && !items.some((i) => partnerApplyIds.has(i.id))) {
     warnings.push("No Apply Online link from the recruiting body was found. A job-news portal's link is never used for it. Add it in Links, or mark it not applicable (walk-in, offline form) in the quality checks.");
   }
   const readSources = input.extractions.filter((e) => !e.retrieval.evidenceOnly);

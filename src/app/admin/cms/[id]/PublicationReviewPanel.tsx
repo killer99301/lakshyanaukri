@@ -206,7 +206,7 @@ export function PublicationReviewPanel({ record, onJump, onPublished, onRefused 
         <div data-review-warnings>
           {heading("Before you publish")}
           {v.warnings.filter((w) => w.code !== "MISSING_KEY_DETAILS").map((w, i) => (
-            <div key={`${w.code}${i}`} data-warning={w.code} style={{ color: w.code === "PAST_DEADLINE" || w.code === "POSSIBLE_DUPLICATE" || w.code === "QUESTIONABLE_APPLY_URL" ? C.amber : C.muted, lineHeight: 1.5 }}>
+            <div key={`${w.code}${i}`} data-warning={w.code} style={{ color: w.code === "PAST_DEADLINE" || w.code === "POSSIBLE_DUPLICATE" || w.code === "QUESTIONABLE_APPLY_URL" || w.code === "AGE_DATE_MISSING" ? C.amber : C.muted, lineHeight: 1.5 }}>
               • {w.text}
               {w.recordId && <> — <a href={`/admin/cms/${w.recordId}`} target="_blank" rel="noreferrer" style={{ color: C.accent }}>open it</a></>}
             </div>

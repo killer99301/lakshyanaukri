@@ -725,7 +725,13 @@ export async function assemblePreview(opts: {
   // Fast import C7: a prepared package read by code only — values that pass its checks start ticked, the rest are
   // left for the admin with the reason said; nothing replacing a value already on the job is ticked here.
   const packageCheck = opts.readMode === "CODE_ONLY" && sources.some((s) => s.summary.prepared === true) && sources.every((s) => !s.reading.lnUpdate)
-    ? applyPackageChecks(proposal, { notRead: ageNotRead ? ["the age limit"] : [] }) : null;
+    ? applyPackageChecks(proposal, {
+        notRead: ageNotRead ? ["the age limit"] : [],
+        organizationId,
+        // D2: the job's notification number: the record's, the admin's, or the one read and offered ticked.
+        notificationNumber: opts.record?.identity.notificationNumber?.value ?? opts.newJob?.notificationNumber
+          ?? (proposal.items.find((i) => i.fieldPath === "identity.notificationNumber" && !i.conflict && i.defaultTicked)?.value as string | undefined) ?? null,
+      }) : null;
   if (packageCheck) proposal.warnings.unshift(...packageCheck.notes);
 
   // Keys for the duplicate lock and check of a new job.

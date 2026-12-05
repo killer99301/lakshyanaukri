@@ -177,8 +177,10 @@ test("IA08 a bare government site is found and judged; label before an address t
   assert.equal(site?.official, true);
   const apply = found.find((l) => l.url.startsWith("https://btsc.pariksha.nic.in/"));
   assert.equal(apply?.type, "APPLY_ONLINE");
-  assert.equal(apply?.official, true, "BTSC's PARIKSHA portal: a partner for applications");
-  assert.equal(linksInText("https://upsc.pariksha.nic.in/ and https://btsc.pariksha.nic.in/", "btsc").find((l) => l.url.includes("upsc"))?.official, false, "only BTSC's own portal");
+  assert.equal(apply?.official, false, "D2: BTSC's PARIKSHA portal is a partner for applications, never \"official\"");
+  assert.equal(apply?.partnerApply, true, "BTSC's PARIKSHA portal: its listed application partner");
+  const upscPortal = linksInText("https://upsc.pariksha.nic.in/ and https://btsc.pariksha.nic.in/", "btsc").find((l) => l.url.includes("upsc"));
+  assert.ok(upscPortal?.official === false && !upscPortal.partnerApply, "only BTSC's own portal");
   assert.equal(found.length, 2, "an e-mail address is not a link");
 });
 

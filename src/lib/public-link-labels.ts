@@ -43,24 +43,38 @@ const BY_KIND: Record<PublicLinkKind, string> = { notification: "Notification li
 const OFFICIAL: Record<PublicLinkKind, string> = { notification: "Notification", website: "Official Website", apply: "Apply Online" };
 
 /**
- * Application pages run by another body, each checked on the recruiting body's own site for one recruitment: the
- * exact registration path, never its whole host. A listed page is "Apply Online" with where applications are
- * taken; it is never called the body's own site, and the trusted-domains registry is not changed by it.
+ * Application pages run by another body, each checked on the recruiting body's own site for ONE recruitment: the
+ * exact https registration path (never its whole host) and the notification it belongs to. A listed page is
+ * "Apply Online" with where applications are taken only on the job with that notification number; it is never
+ * called the body's own site, and the trusted-domains registry is not changed by it.
+ * Fast import D2 (owner's decision, 4 Dec 2026): the notification binding is required; a page is not trusted for
+ * another recruitment of the same body.
  */
-export const VERIFIED_APPLICATION_PAGES: Array<{ organizationId: string; url: string; checked: string }> = [
+export const VERIFIED_APPLICATION_PAGES: Array<{ organizationId: string; url: string; notificationNumber: string; checked: string }> = [
   // SBI Assistant Manager (Engineer – Fire), CRPD/SCO/2026-27/29: SBI's careers page (sbi.bank.in) links to this
   // IBPS-run registration page. Checked by the owner, 10 Nov 2026. Other IBPS registration pages are not covered.
-  { organizationId: "sbi", url: "https://ibpsreg.ibps.in/sbiameoct26/", checked: "2026-11-10" },
+  { organizationId: "sbi", url: "https://ibpsreg.ibps.in/sbiameoct26/", notificationNumber: "CRPD/SCO/2026-27/29", checked: "2026-11-10" },
 ];
 
-/** The listed page this link opens: the same host and the page's path or a page under it (no other host, no near path). */
-function verifiedApplicationPage(organizationId: string | undefined, url: string | undefined | null) {
+const compact = (s: string) => s.toUpperCase().replace(/\s+/g, "");
+const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/** The job's notification number names the listed one ("Advt. No. CRPD/SCO/2026-27/29"), not a longer one (".../290"). */
+export function sameNotification(listed: string, jobNumber: string | null | undefined): boolean {
+  if (!jobNumber) return false;
+  return new RegExp(`(?:^|[^A-Z0-9])${escape(compact(listed))}(?![A-Z0-9])`).test(compact(jobNumber));
+}
+
+/**
+ * The listed page this link opens, for this recruitment: https, the same host, the page's path or a page under it
+ * (no other host, no near path), and the job's notification number is the page's own.
+ */
+export function verifiedApplicationPage(organizationId: string | undefined, url: string | undefined | null, notificationNumber: string | null | undefined) {
   if (!organizationId || !url) return null;
   let u: URL;
   try { u = new URL(url); } catch { return null; }
   if (u.protocol !== "https:") return null;
   return VERIFIED_APPLICATION_PAGES.find((p) => {
-    if (p.organizationId !== organizationId) return false;
+    if (p.organizationId !== organizationId || !sameNotification(p.notificationNumber, notificationNumber)) return false;
     const listed = new URL(p.url);
     const path = listed.pathname.endsWith("/") ? listed.pathname : `${listed.pathname}/`;
     const asked = u.pathname.endsWith("/") ? u.pathname : `${u.pathname}/`;
@@ -68,7 +82,8 @@ function verifiedApplicationPage(organizationId: string | undefined, url: string
   }) ?? null;
 }
 
-export function publicLinkWords(organizationId: string | undefined, url: string | undefined | null, kind: PublicLinkKind): PublicLinkWords {
+/** opts.notificationNumber: the job's own, needed for a checked registration page (an apply link) to be "Apply Online". */
+export function publicLinkWords(organizationId: string | undefined, url: string | undefined | null, kind: PublicLinkKind, opts: { notificationNumber?: string | null } = {}): PublicLinkWords {
   const host = hostOf(url ?? null);
   if (isAggregatorHost(host)) return { label: "Other link", official: false, asApply: false, host };
   const origin = originForUrl(organizationId ?? "", url ?? null);
@@ -76,7 +91,7 @@ export function publicLinkWords(organizationId: string | undefined, url: string 
   if (kind === "apply" && origin.role === "PARTNER" && (origin.purposes.includes("application") || origin.purposes.includes("all"))) {
     return { label: "Apply Online", official: false, asApply: true, note: `Applications are taken on ${host}`, host };
   }
-  if (kind === "apply" && verifiedApplicationPage(organizationId, url)) {
+  if (kind === "apply" && verifiedApplicationPage(organizationId, url, opts.notificationNumber)) {
     return { label: "Apply Online", official: false, asApply: true, note: `Applications are taken on ${host}`, host };
   }
   return { label: BY_KIND[kind], official: false, asApply: kind === "apply", host };

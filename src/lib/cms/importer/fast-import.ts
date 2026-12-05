@@ -8,19 +8,22 @@
 //
 // Ticks (only a FILL or MATCHES item with no conflict and no doubt):
 //   - a total of vacancies that agrees with everything else in the package (a post-wise table, or a category split);
-//   - a link on a site trusted for this organisation (C4), with nothing suspicious about it.
+//   - a link on the recruiting body's own site (C4), with nothing suspicious about it; an Apply Online link on a
+//     listed partner's application site, or on a registration page checked for this notification (D2).
 // Unticks, with the reason said:
 //   - a separate total or category split when a vacancy table is offered (the table is the job's figures; saving both
 //     is refused), or any of them when the table's sum and the total disagree;
 //   - an application or fee date whose own line is about an exam, an admit card or a result;
 //   - a last date before the opening date (both);
 //   - eligibility whose posts are not the vacancy table's posts;
-//   - a link not on a trusted site.
+//   - any other link (a partner is never called the body's own site).
 // Never ticks a value that replaces one already on the job (REPLACE / REPLACE_VERIFIED): existing (and published)
 // values change only by the admin's own tick.
 
 import type { Proposal, ProposalItem } from "@/lib/cms/importer/proposal";
 import { deriveVacancies, type VacancyTable } from "@/lib/vacancy-table";
+import { originForUrl, hostOf } from "@/lib/cms/importer/trusted-domains";
+import { verifiedApplicationPage } from "@/lib/public-link-labels";
 
 export interface PackageCheckResult { ticked: number; unticked: number; notes: string[] }
 
@@ -38,8 +41,12 @@ const tickable = (i: ProposalItem) => !i.conflict && (i.action === "FILL" || i.a
 /** A reader's doubt, a split that does not add up, or a post with no age: never ticked by the package check. */
 const doubted = (i: ProposalItem) => i.doubtful === true || i.flags.some((f) => /^the posts add up to|^no age was read for/.test(f));
 
-/** notRead (D1): what the text gives but code could not read at all (no item to show), counted with what is left. */
-export function applyPackageChecks(proposal: Proposal, opts: { notRead?: string[] } = {}): PackageCheckResult {
+/**
+ * notRead (D1): what the text gives but code could not read at all (no item to show), counted with what is left.
+ * organizationId and notificationNumber (D2): the job's, for an apply link run by another body — a listed partner's
+ * application site, or a registration page checked for this one notification.
+ */
+export function applyPackageChecks(proposal: Proposal, opts: { notRead?: string[]; organizationId?: string; notificationNumber?: string | null } = {}): PackageCheckResult {
   const res: PackageCheckResult = { ticked: 0, unticked: 0, notes: [] };
   const untick = (i: ProposalItem, why: string) => { flag(i, why); if (i.defaultTicked) { i.defaultTicked = false; res.unticked++; } };
   const tick = (i: ProposalItem, why: string) => {
@@ -101,16 +108,32 @@ export function applyPackageChecks(proposal: Proposal, opts: { notRead?: string[
     }
   }
 
-  // ── Links: trusted sites only ──
+  // ── Links: the body's own site; for Apply Online also a listed partner's application site, or a registration
+  // page checked for this notification (D2). Never a host or path that merely looks like the body's. ──
+  let partnerApply = false;
   for (const l of items.filter((x) => x.kind === "LINK")) {
-    const v = l.value as { type?: string; official?: boolean };
-    const blocking = l.flags.filter((f) => f !== "tracking removed" && f !== "found in research text");
+    const v = l.value as { type?: string; official?: boolean; url?: string };
+    // The proposal's own note on a listed partner's site is a description, not a doubt.
+    const blocking = l.flags.filter((f) => f !== "tracking removed" && f !== "found in research text" && !/the application site listed for this organisation — run by another body/.test(f));
+    const https = (v.url ?? "").toLowerCase().startsWith("https://");
+    const origin = originForUrl(opts.organizationId ?? "", v.url ?? null);
+    const partnerSite = v.type === "APPLY_ONLINE" && https && origin.role === "PARTNER" && (origin.purposes.includes("application") || origin.purposes.includes("all"));
+    const checkedPage = v.type === "APPLY_ONLINE" && !partnerSite ? verifiedApplicationPage(opts.organizationId, v.url, opts.notificationNumber) : null;
     if (v.official === true && OFFICIAL_LINK_TYPES.has(v.type ?? "") && blocking.length === 0) {
-      tick(l, "ticked: on a site trusted for this organisation");
+      tick(l, "ticked: on the recruiting body's own site");
+    } else if ((partnerSite || checkedPage) && blocking.length === 0) {
+      tick(l, checkedPage
+        ? `ticked: Apply Online on ${hostOf(v.url)}, the registration page checked for this notification (${checkedPage.notificationNumber}) — run by another body, not the recruiting body's own site`
+        : "ticked: the application site listed for this organisation (run by another body, not its own site)");
+      if (l.defaultTicked) partnerApply = true;
     } else if (l.defaultTicked === false && v.official !== true) {
-      flag(l, "not ticked: not on a site trusted for this organisation — check the address before ticking");
+      flag(l, v.type === "APPLY_ONLINE"
+        ? "not ticked: not the recruiting body's own site, and not a registration page checked for this notification — check that the body's own notice or careers page links here before ticking"
+        : "not ticked: not on the recruiting body's own site — check the address before ticking");
     }
   }
+  // The proposal's "no Apply Online link from the recruiting body" warning is answered by the ticked partner link.
+  if (partnerApply) proposal.warnings = proposal.warnings.filter((w) => !w.startsWith("No Apply Online link from the recruiting body"));
 
   // ── Everything that stays for the admin is said once, at the top ──
   const left = items.filter((i) => !i.defaultTicked && i.action !== "MATCHES");

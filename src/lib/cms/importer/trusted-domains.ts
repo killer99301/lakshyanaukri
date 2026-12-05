@@ -47,13 +47,10 @@ export const TRUSTED_DOMAINS: Record<string, HostEntry[]> = {
   // are served. Its other names are not added until confirmed. The IBPS-run registration site
   // (ibpsreg.ibps.in) is NOT listed: SBI links to it advertisement by advertisement, and this registry is per
   // organisation, so it stays neutrally labelled ("Application link").
-  // Fast import C4 (owner's GO, 30 Nov 2026): ibpsreg.ibps.in is trusted for SBI only at its SBI registrations
-  // (path "/sbi…", as SBI's careers page links them), and only for applying and paying; any other bank's
-  // registration on the same host stays unlisted.
-  sbi: [
-    { host: "sbi.bank.in", role: "AUTHORITY", purposes: ["all"] },
-    { host: "ibpsreg.ibps.in", role: "PARTNER", purposes: ["application", "fee_payment"], path: /^\/sbi[a-z0-9]/i },
-  ],
+  // Fast import D2 (owner's decision, 4 Dec 2026): C4's "/sbi…" path trust on ibpsreg.ibps.in is withdrawn. Being
+  // on that host, under an "/sbi" path, does not show that a page belongs to a given SBI recruitment. A registration
+  // page counts only when it was checked for one notification (VERIFIED_APPLICATION_PAGES, public-link-labels.ts).
+  sbi: [{ host: "sbi.bank.in", role: "AUTHORITY", purposes: ["all"] }],
   // Fast import C4: the organisations of the first batch (29–30 Nov 2026), each its own published site.
   ntpc: [{ host: "ntpc.co.in", role: "AUTHORITY", purposes: ["all"] }],
   rcfl: [{ host: "rcfltd.com", role: "AUTHORITY", purposes: ["all"] }],

@@ -22,6 +22,7 @@ const S = {
   E: "E: evidence-only sources and trusted sites",
   F: "F: updates to a live job keep the public version (C6)",
   G: "G: D1 — post-wise ages that print only the upper age (NTPC), and an age the text gives but code cannot read",
+  H: "H: D2 — Apply links run by another body: a listed partner, a page checked for one notification, nothing broader",
 };
 expectChecks(S.A, [
   "A1 the preview is made by code only: no AI request",
@@ -30,9 +31,9 @@ expectChecks(S.A, [
   "A4 eligibility post by post: the common qualification and each post's own experience and pay",
   "A5 pay post by post in the pay field",
   "A6 listing details: qualification, category, location, short description",
-  "A7 fees, dates, selection, how to apply and the trusted Apply link are offered",
-  "A8 the checks tick the table, eligibility, age, listing and links; the separate total is left (calculated from the table)",
-  "A9 saved in ONE save with the default ticks: a DRAFT holding every post-wise detail; nothing published",
+  "A7 fees, dates, selection, how to apply and the Apply link are offered; the IBPS-run page is never called official",
+  "A8 the checks tick the table, eligibility, age, listing and SBI's own link; the separate total and the unchecked registration page are left",
+  "A9 saved in ONE save with the default ticks: a DRAFT holding every post-wise detail, without the unchecked page; nothing published",
   "A10 no other job changed",
 ]);
 expectChecks(S.B, [
@@ -55,7 +56,7 @@ expectChecks(S.E, [
   "E1 an official notice kept as evidence only: kept (text, fingerprint), no value read from it",
   "E2 its misleading lines (8 ex-servicemen posts, exam dates) produce nothing",
   "E3 its own address is still offered as the notification link",
-  "E4 ibpsreg.ibps.in is trusted for SBI only at an SBI registration path",
+  "E4 D2: ibpsreg.ibps.in is not SBI's at any path (no \"/sbi\" trust)",
   "E5 a job-news portal Apply link is never ticked",
 ]);
 expectChecks(S.F, [
@@ -71,6 +72,14 @@ expectChecks(S.G, [
   "G4 an age table code cannot read: the top of the review warns, and the count of what is left is not zero",
   "G5 the publication review of that draft says the age limit is missing",
   "G6 a range table (SBI /31) still reads 27-37, 26-36, 24-32, and its review has no age warning",
+  "G7 the publication review of the saved NTPC draft says the date the age is counted on is missing",
+]);
+expectChecks(S.H, [
+  "H1 SBI /31 with an IBPS registration page not checked for it: offered, never official, not ticked, the reason said",
+  "H2 SBI Fire's checked page on a package of SBI Fire's notification: ticked, worded as run by another body, not official",
+  "H3 the same checked page on another SBI notification: not ticked",
+  "H4 UPSC's listed application site (upsconline.nic.in): ticked as a partner, not official; the no-apply-link warning is answered",
+  "H5 every link offered as official is on the organisation's own (AUTHORITY) host",
 ]);
 
 const Y = 2096;
@@ -292,21 +301,21 @@ Last date for online registration: 25.11.${Y}` };
   check("A6 listing details: qualification, category, location, short description",
     listing?.qualification === "Graduate" && listing.category === "banking" && listing.state === "Mumbai / All India" && /20 Data Scientists/.test(listing.shortDescription ?? ""), listing);
   const apply = p?.items.find((i) => i.fieldPath === "links#APPLY_ONLINE");
-  check("A7 fees, dates, selection, how to apply and the trusted Apply link are offered",
+  check("A7 fees, dates, selection, how to apply and the Apply link are offered; the IBPS-run page is never called official",
     item(p, "financial.feeGeneral")?.value === 750 && item(p, "dates.applicationCloseDate")?.value === `${Y}-12-10` && item(p, "dates.feePaymentCloseDate")?.value === `${Y}-12-10`
-      && !!item(p, "selection") && (item(p, "howToApply")?.value as string[] | undefined)?.length === 2 && (apply?.value as { official?: boolean })?.official === true, p?.items.map((i) => [i.fieldPath, i.defaultTicked]));
+      && !!item(p, "selection") && (item(p, "howToApply")?.value as string[] | undefined)?.length === 2 && !!apply && (apply.value as { official?: boolean }).official === false, p?.items.map((i) => [i.fieldPath, i.defaultTicked]));
   const ticked = (path: string) => p?.items.filter((i) => i.fieldPath === path).every((i) => i.defaultTicked) ?? false;
-  check("A8 the checks tick the table, eligibility, age, listing and links; the separate total is left (calculated from the table)",
-    ["vacancies.table", "eligibility", "age", "classification", "financial.payScale", "links#APPLY_ONLINE", "links#OFFICIAL_WEBSITE", "dates.applicationCloseDate"].every(ticked)
-      && !p!.items.some((i) => (i.fieldPath === "vacancies.total" || i.fieldPath === "vacancies.breakdown") && i.defaultTicked), p?.items.map((i) => [i.fieldPath, i.defaultTicked, i.flags.slice(-1)[0]]));
+  check("A8 the checks tick the table, eligibility, age, listing and SBI's own link; the separate total and the unchecked registration page are left",
+    ["vacancies.table", "eligibility", "age", "classification", "financial.payScale", "links#OFFICIAL_WEBSITE", "dates.applicationCloseDate"].every(ticked)
+      && !p!.items.some((i) => (i.fieldPath === "vacancies.total" || i.fieldPath === "vacancies.breakdown" || i.fieldPath === "links#APPLY_ONLINE") && i.defaultTicked), p?.items.map((i) => [i.fieldPath, i.defaultTicked, i.flags.slice(-1)[0]]));
   let savedA: { recruitmentId: string } | null = null;
   try { savedA = await saveTicked(a.importId, p!); } catch (e) { savedA = null; console.log("   save error:", (e as Error).message); }
   const jobA = savedA ? await getRecruitmentById(savedA.recruitmentId) : null;
   const pubA = savedA ? (await pg.query("SELECT count(*)::int AS n FROM published_recruitments WHERE recruitment_id = $1", [savedA.recruitmentId])).rows[0].n : -1;
-  check("A9 saved in ONE save with the default ticks: a DRAFT holding every post-wise detail; nothing published",
+  check("A9 saved in ONE save with the default ticks: a DRAFT holding every post-wise detail, without the unchecked page; nothing published",
     !!jobA && jobA.draftState === "DRAFT" && pubA === 0 && (jobA.eligibility.value as unknown[]).length === 3 && (jobA.age.value?.postWise?.length ?? 0) === 3
       && (jobA.vacancies.table?.value?.rows.length ?? 0) === 3 && jobA.vacancies.total?.value === 20 && jobA.classification?.category === "banking"
-      && jobA.links.some((l) => l.type === "APPLY_ONLINE" && /ibpsreg/.test(l.url)) && jobA.dates.feePaymentCloseDate?.value === `${Y}-12-10`,
+      && !jobA.links.some((l) => /ibpsreg/.test(l.url)) && jobA.dates.feePaymentCloseDate?.value === `${Y}-12-10`,
     jobA && { elig: (jobA.eligibility.value as unknown[])?.length, age: jobA.age.value?.postWise?.length, rows: jobA.vacancies.table?.value?.rows.length, total: jobA.vacancies.total?.value, cat: jobA.classification?.category, links: jobA.links.map((l) => [l.type, l.url]), fee: jobA.financial.feePaymentCloseDate?.value, feeDates: (jobA as unknown as { dates: Record<string, { value?: unknown }> }).dates?.feePaymentCloseDate?.value, feeItem: p?.items.filter((i) => i.fieldPath === "dates.feePaymentCloseDate").map((i) => [i.value, i.defaultTicked, i.flags]), pub: pubA });
   const after = await jobs();
   check("A10 no other job changed", after.length === before.length + 1 && before.every((b) => after.find((x) => x.id === b.id)?.record_revision === b.record_revision), { before: before.length, after: after.length });
@@ -373,10 +382,9 @@ Last date for online registration: 25.11.${Y}` };
     !p!.items.some((i) => (i.fieldPath === "vacancies.total" && i.value === 8) || (i.fieldPath === "dates.applicationCloseDate" && i.value === `${Y}-11-25`)), p?.items.filter((i) => /vacancies|dates/.test(i.fieldPath)).map((i) => [i.fieldPath, i.value]));
   const own = p?.items.find((i) => i.fieldPath === "links#OFFICIAL_NOTIFICATION");
   check("E3 its own address is still offered as the notification link", !!own && /TEST_ADV_CRPD_SCO_31/.test((own.value as { url: string }).url) && (own.value as { official?: boolean }).official === true, own?.value);
-  check("E4 ibpsreg.ibps.in is trusted for SBI only at an SBI registration path",
-    originForUrl("sbi", "https://ibpsreg.ibps.in/sbifteoct26/").role === "PARTNER" && originForUrl("sbi", "https://ibpsreg.ibps.in/bobsoaug26/").role === "UNLISTED"
-      && originForUrl("ibps", "https://ibpsreg.ibps.in/sbifteoct26/").role !== "PARTNER" && originForUrl("bank-of-baroda", "https://ibpsreg.ibps.in/sbifteoct26/").role === "UNLISTED"
-      && originForUrl("sbi", "https://ibpsreg.ibps.in/").role === "UNLISTED");
+  check("E4 D2: ibpsreg.ibps.in is not SBI's at any path (no \"/sbi\" trust)",
+    ["https://ibpsreg.ibps.in/sbifteoct26/", "https://ibpsreg.ibps.in/sbiameoct26/", "https://ibpsreg.ibps.in/bobsoaug26/", "https://ibpsreg.ibps.in/"].every((u) => originForUrl("sbi", u).role === "UNLISTED")
+      && originForUrl("bank-of-baroda", "https://ibpsreg.ibps.in/sbifteoct26/").role === "UNLISTED");
   const e5 = await preview([pkg(sbi31().replace("https://ibpsreg.ibps.in/sbifteoct96/", "https://www.freejobalert.com/sbi-data-scientist/"))], { org: "sbi", name: "State Bank of India", title: `TEST RECORD SBI Portal ${Y}` });
   const portal = e5.prop?.items.find((i) => i.kind === "LINK" && /freejobalert/.test((i.value as { url: string }).url));
   check("E5 a job-news portal Apply link is never ticked", !portal || !portal.defaultTicked, portal && [portal.fieldPath, portal.defaultTicked, portal.flags]);
@@ -473,6 +481,36 @@ Remove: Link: https://ssc.gov.in/portal1`;
   const r6 = ((item(g6.prop, "age")?.value as { postWise?: Array<{ min?: number; max?: number }> } | undefined)?.postWise ?? []).map((p) => `${p.min}-${p.max}`).join(",");
   check("G6 a range table (SBI /31) still reads 27-37, 26-36, 24-32, and its review has no age warning",
     r6 === "27-37,26-36,24-32" && !(g6.prop?.warnings ?? []).some((w) => /^Age limit not read/.test(w)), { r6, warnings: g6.prop?.warnings });
+
+  const reviewG = jobG ? await buildPublicationReview(jobG, `${Y}-01-05`) : null;
+  check("G7 the publication review of the saved NTPC draft says the date the age is counted on is missing",
+    !!reviewG && JSON.stringify(reviewG).includes("AGE_DATE_MISSING"), reviewG && JSON.stringify(reviewG).slice(0, 400));
+
+  // ── H ──
+  section(S.H);
+  const h1 = await preview([pkg(sbi31().replace(/\/31\b/g, "/71"))], { org: "sbi", name: "State Bank of India", title: `TEST RECORD SBI Unchecked Page ${Y}` });
+  const a1 = h1.prop?.items.find((i) => i.fieldPath === "links#APPLY_ONLINE" && /ibpsreg/.test((i.value as { url: string }).url));
+  check("H1 SBI /31 with an IBPS registration page not checked for it: offered, never official, not ticked, the reason said",
+    !!a1 && !a1.defaultTicked && (a1.value as { official?: boolean }).official === false && a1.flags.some((f) => /not a registration page checked for this notification/.test(f)), a1 && [a1.defaultTicked, a1.value, a1.flags]);
+  const fire = sbi31().replace(/CRPD\/SCO\/\d+-97\/31/g, "CRPD/SCO/2026-27/29").replace("https://ibpsreg.ibps.in/sbifteoct96/", "https://ibpsreg.ibps.in/sbiameoct26/");
+  const h2 = await preview([pkg(fire)], { org: "sbi", name: "State Bank of India", title: `TEST RECORD SBI Checked Page ${Y}` });
+  const a2 = h2.prop?.items.find((i) => i.fieldPath === "links#APPLY_ONLINE" && /sbiameoct26/.test((i.value as { url: string }).url));
+  check("H2 SBI Fire's checked page on a package of SBI Fire's notification: ticked, worded as run by another body, not official",
+    !!a2 && a2.defaultTicked && (a2.value as { official?: boolean }).official === false && a2.flags.some((f) => /registration page checked for this notification \(CRPD\/SCO\/2026-27\/29\) — run by another body/.test(f)),
+    { a2: a2 && [a2.defaultTicked, a2.value, a2.flags], num: h2.prop?.items.filter((i) => i.fieldPath === "identity.notificationNumber").map((i) => [i.value, i.defaultTicked]), error: h2.error });
+  const other = fire.replace(/CRPD\/SCO\/2026-27\/29/g, "CRPD/SCO/2026-27/72");
+  const h3 = await preview([pkg(other)], { org: "sbi", name: "State Bank of India", title: `TEST RECORD SBI Other Notice ${Y}` });
+  const a3 = h3.prop?.items.find((i) => i.fieldPath === "links#APPLY_ONLINE" && /sbiameoct26/.test((i.value as { url: string }).url));
+  check("H3 the same checked page on another SBI notification: not ticked", !!a3 && !a3.defaultTicked, a3 && [a3.defaultTicked, a3.flags]);
+  const upscPkg = sbi31().replace(/\/31\b/g, "/81").replace("https://ibpsreg.ibps.in/sbifteoct96/", "https://upsconline.nic.in/ora/VacancyNoticePub.php").replace("https://sbi.bank.in/web/careers/current-openings", "https://upsc.gov.in/recruitment");
+  const h4 = await preview([pkg(upscPkg)], { org: "upsc", name: "Union Public Service Commission", title: `TEST RECORD UPSC Partner Apply ${Y}` });
+  const a4 = h4.prop?.items.find((i) => i.fieldPath === "links#APPLY_ONLINE" && /upsconline\.nic\.in/.test((i.value as { url: string }).url));
+  check("H4 UPSC's listed application site (upsconline.nic.in): ticked as a partner, not official; the no-apply-link warning is answered",
+    !!a4 && a4.defaultTicked && (a4.value as { official?: boolean }).official === false && a4.flags.some((f) => /^ticked: the application site listed for this organisation \(run by another body/.test(f))
+      && !(h4.prop?.warnings ?? []).some((w) => /^No Apply Online link from the recruiting body/.test(w)), { a4: a4 && [a4.defaultTicked, a4.value, a4.flags], warnings: h4.prop?.warnings, error: h4.error });
+  const offered = [[h1, "sbi"], [h2, "sbi"], [h3, "sbi"], [h4, "upsc"], [a, "sbi"]] as const;
+  const bad = offered.flatMap(([x, org]) => (x.prop?.items ?? []).filter((i) => i.kind === "LINK" && (i.value as { official?: boolean }).official === true && originForUrl(org, (i.value as { url: string }).url).role !== "AUTHORITY").map((i) => (i.value as { url: string }).url));
+  check("H5 every link offered as official is on the organisation's own (AUTHORITY) host", bad.length === 0, bad);
 
   globalThis.fetch = outside;
   summary();

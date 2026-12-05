@@ -249,7 +249,7 @@ function fakeGemini(prompt: string): J {
   check("fees 800 / 200 quoted from page 3", get(lic, "financial.feeGeneral", 800)?.claims[0].page === 3 && get(lic, "financial.feeSCST", 200)?.claims[0].page === 3);
   check("age and eligibility from page 1, ticked", get(lic, "age")?.claims[0].page === 1 && get(lic, "age")!.defaultTicked && get(lic, "eligibility")?.defaultTicked === true);
   check("the notice's own address is the notification link, official and ticked", link(lic, LIC_URL)?.type === "OFFICIAL_NOTIFICATION" && link(lic, LIC_URL)?.official === true && link(lic, LIC_URL)?.ticked === true, link(lic, LIC_URL));
-  check("NATS student page → Apply Online, official (partner for applications), ticked", link(lic, "https://nats.education.gov.in/student_type.php")?.type === "APPLY_ONLINE" && link(lic, "https://nats.education.gov.in/student_type.php")?.ticked === true);
+  check("NATS student page → Apply Online, ticked, never official (D2: a partner for applications, run by another body)", link(lic, "https://nats.education.gov.in/student_type.php")?.type === "APPLY_ONLINE" && link(lic, "https://nats.education.gov.in/student_type.php")?.ticked === true && link(lic, "https://nats.education.gov.in/student_type.php")?.official === false, link(lic, "https://nats.education.gov.in/student_type.php"));
   check("the NATS user manual is not the notification", link(lic, "https://nats.education.gov.in/assets/manual/student_manual.pdf")?.type === "OTHER");
   check("the misprinted .in.in address is not official and not ticked", link(lic, "https://nats.education.gov.in.in/")?.official === false && link(lic, "https://nats.education.gov.in.in/")?.ticked === false, link(lic, "https://nats.education.gov.in.in/"));
   check("the exam partner's site is neither notification nor website", link(lic, "https://beep.bfsissc.com/")?.type === "OTHER");
@@ -259,7 +259,7 @@ function fakeGemini(prompt: string): J {
   const licPdf = sources(lic)[0];
   check("applied: a new draft, gated until checked", !!licJob.recruitmentId && (await checks(licJob.recruitmentId)).ok === false);
   check("the vacancy breakdown is filled from the whole-text reading", (get(lic, "vacancies.breakdown")?.value as J[] | undefined)?.[0]?.count === 232);
-  check("no missing-link warning: the notice and the apply link are official", lic.proposal.warnings.every((w) => !/link/.test(w)), lic.proposal.warnings);
+  check("no missing-link warning: the notice is official and the apply link is on the listed application partner", lic.proposal.warnings.every((w) => !/link/.test(w)), lic.proposal.warnings);
 
   // ── 2. SSC CGL: dashed dates, a fee exemption, research from a coaching site ──
   section("SSC CGL 2026: file number, dashed dates, exemption, coaching-site research");

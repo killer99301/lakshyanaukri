@@ -9,7 +9,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { suite, test, assert } from "../intelligence/suite";
 import { isoFromParts, checkAge, ageOn, describeAge } from "@/lib/eligibility";
 import { dobProblem } from "@/lib/eligibility-finder";
-import { publicLinkWords, VERIFIED_APPLICATION_PAGES } from "@/lib/public-link-labels";
+import { publicLinkWords, VERIFIED_APPLICATION_PAGES, sameNotification, verifiedApplicationPage } from "@/lib/public-link-labels";
 import { originFor } from "@/lib/cms/importer/trusted-domains";
 import { EligibilityChecker, atUpperLimitText } from "@/components/jobs/EligibilityChecker";
 import { readFileSync } from "node:fs";
@@ -85,31 +85,44 @@ test("EU07 /eligibility uses the same fields", () => {
 });
 
 suite("Apply Online for SBI Fire, and nothing wider");
-test("EU08 SBI Fire's verified IBPS page: Apply Online, with where applications are taken, never SBI's own site", () => {
-  const w = publicLinkWords("sbi", "https://ibpsreg.ibps.in/sbiameoct26/", "apply");
+const FIRE = { notificationNumber: "CRPD/SCO/2026-27/29" };
+test("EU08 SBI Fire's verified IBPS page: Apply Online on SBI Fire's job (its notification), never SBI's own site", () => {
+  const w = publicLinkWords("sbi", "https://ibpsreg.ibps.in/sbiameoct26/", "apply", FIRE);
   assert.equal(w.label, "Apply Online");
   assert.equal(w.official, false);
   assert.equal(w.asApply, true);
   assert.equal(w.note, "Applications are taken on ibpsreg.ibps.in");
-  assert.equal(publicLinkWords("sbi", "https://ibpsreg.ibps.in/sbiameoct26", "apply").label, "Apply Online", "without the final slash");
-  assert.equal(publicLinkWords("sbi", "https://ibpsreg.ibps.in/sbiameoct26/index.php", "apply").label, "Apply Online", "a page under it");
+  assert.equal(publicLinkWords("sbi", "https://ibpsreg.ibps.in/sbiameoct26", "apply", FIRE).label, "Apply Online", "without the final slash");
+  assert.equal(publicLinkWords("sbi", "https://ibpsreg.ibps.in/sbiameoct26/index.php", "apply", FIRE).label, "Apply Online", "a page under it");
+  assert.equal(publicLinkWords("sbi", "https://ibpsreg.ibps.in/sbiameoct26/", "apply", { notificationNumber: "Advt. No. CRPD/SCO/2026-27/29" }).label, "Apply Online", "the number written with its prefix");
+});
+test("EU08b D2: the same page on another SBI job, or with no notification number, stays neutral", () => {
+  const label = (n: string | null | undefined) => publicLinkWords("sbi", "https://ibpsreg.ibps.in/sbiameoct26/", "apply", { notificationNumber: n }).label;
+  assert.equal(label(undefined), "Application link", "no notification number");
+  assert.equal(label(null), "Application link", "no notification number (null)");
+  assert.equal(label("CRPD/SCO/2026-27/30"), "Application link", "another SBI notification");
+  assert.equal(label("CRPD/SCO/2026-27/290"), "Application link", "a longer number that starts the same");
+  assert.equal(label("CRPD/PO/2026-27/29"), "Application link", "another series");
+  assert.equal(sameNotification("CRPD/SCO/2026-27/29", "crpd / sco / 2026-27 / 29"), true, "spacing and case do not matter");
+  assert.equal(verifiedApplicationPage("sbi", "http://ibpsreg.ibps.in/sbiameoct26/", "CRPD/SCO/2026-27/29"), null, "plain http");
 });
 test("EU09 everything else stays as it was: other IBPS pages, other bodies, lookalikes, plain http, notices and sites", () => {
-  const neutral = (org: string, url: string) => publicLinkWords(org, url, "apply").label;
+  const neutral = (org: string, url: string) => publicLinkWords(org, url, "apply", FIRE).label;
   assert.equal(neutral("sbi", "https://ibpsreg.ibps.in/sbipojan27/"), "Application link", "another SBI registration page");
   assert.equal(neutral("sbi", "https://ibpsreg.ibps.in/sbiameoct26x/"), "Application link", "a near path");
   assert.equal(neutral("canara-bank", "https://ibpsreg.ibps.in/sbiameoct26/"), "Application link", "the page for another body");
   assert.equal(neutral("sbi", "https://ibpsreg.ibps.in.example.com/sbiameoct26/"), "Application link", "a lookalike host");
   assert.equal(neutral("sbi", "http://ibpsreg.ibps.in/sbiameoct26/"), "Application link", "not https");
-  assert.equal(publicLinkWords("sbi", "https://ibpsreg.ibps.in/sbiameoct26/", "website").label, "Website link", "only the apply link");
+  assert.equal(publicLinkWords("sbi", "https://ibpsreg.ibps.in/sbiameoct26/", "website", FIRE).label, "Website link", "only the apply link");
   assert.equal(neutral("lic-hfl", "https://nats.education.gov.in/x"), "Apply Online", "LIC HFL's application partner, as before");
   assert.equal(neutral("sbi", "https://sbi.bank.in/web/careers"), "Apply Online", "SBI's own site, as before");
   assert.equal(neutral("ibps", "https://www.adda247.com/jobs/x"), "Other link", "an aggregator, as before");
-  assert.equal(publicLinkWords("sbi", "https://ibpsreg.ibps.in/sbiameoct26/", "apply").official, false);
+  assert.equal(publicLinkWords("sbi", "https://ibpsreg.ibps.in/sbiameoct26/", "apply", FIRE).official, false);
 });
 test("EU10 the trusted-domains registry is unchanged: IBPS's registration host is not SBI's", () => {
   assert.equal(originFor("sbi", "ibpsreg.ibps.in").role, "UNLISTED");
-  assert.deepEqual(VERIFIED_APPLICATION_PAGES.map((p) => [p.organizationId, p.url]), [["sbi", "https://ibpsreg.ibps.in/sbiameoct26/"]]);
+  assert.equal(originFor("sbi", "ibpsreg.ibps.in", "/sbipojan27/").role, "UNLISTED", "D2: no \"/sbi\" path trust");
+  assert.deepEqual(VERIFIED_APPLICATION_PAGES.map((p) => [p.organizationId, p.url, p.notificationNumber]), [["sbi", "https://ibpsreg.ibps.in/sbiameoct26/", "CRPD/SCO/2026-27/29"]]);
 });
 
 suite("At the upper age limit: neutral, from the job's own figures");
