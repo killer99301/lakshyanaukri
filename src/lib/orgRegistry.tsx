@@ -170,27 +170,112 @@ export const ORG_REGISTRY: Record<string, OrgIdentity> = {
     bgLight: "bg-blue-50 border-blue-200",
     textColor: "text-blue-600",
   },
+
+  // Bodies whose names share a state with a PSC above (badge fix, 6 Dec 2026). Each has its own short name in the
+  // neutral slate style: no brand colour or logo is borrowed from another body.
+  upsssc: {
+    id: "upsssc",
+    name: "Uttar Pradesh Subordinate Services Selection Commission",
+    shortName: "UPSSSC",
+    brandColor: "#475569",
+    bgLight: "bg-slate-100 border-slate-200",
+    textColor: "text-slate-700",
+  },
+  upprpb: {
+    id: "upprpb",
+    name: "Uttar Pradesh Police Recruitment and Promotion Board",
+    shortName: "UPPRPB",
+    brandColor: "#475569",
+    bgLight: "bg-slate-100 border-slate-200",
+    textColor: "text-slate-700",
+  },
+  btsc: {
+    id: "btsc",
+    name: "Bihar Technical Service Commission",
+    shortName: "BTSC",
+    brandColor: "#475569",
+    bgLight: "bg-slate-100 border-slate-200",
+    textColor: "text-slate-700",
+  },
+  mpesb: {
+    id: "mpesb",
+    name: "Madhya Pradesh Employees Selection Board",
+    shortName: "MPESB",
+    brandColor: "#475569",
+    bgLight: "bg-slate-100 border-slate-200",
+    textColor: "text-slate-700",
+  },
 };
 
-export function getOrgIdentity(organizationName: string): OrgIdentity {
-  const nameLower = organizationName.toLowerCase();
+/**
+ * Badge fix (6 Dec 2026). A body's badge is chosen only when the name IS that body: its full name or an official
+ * abbreviation, compared after normalising case, spacing, punctuation and "&". A state name or a generic word
+ * ("Uttar Pradesh", "Bihar", "Railway") no longer claims a body's badge. Anything else gets the neutral fallback.
+ */
+const ORG_ALIASES: Record<keyof typeof ORG_REGISTRY, string[]> = {
+  rrb: ["Railway Recruitment Boards", "Railway Recruitment Board", "RRB", "RRBs"],
+  bpsc: ["Bihar Public Service Commission", "BPSC"],
+  ssc: ["Staff Selection Commission", "SSC"],
+  upsc: ["Union Public Service Commission", "UPSC"],
+  ibps: ["Institute of Banking Personnel Selection", "IBPS"],
+  sbi: ["State Bank of India", "SBI"],
+  uppsc: ["Uttar Pradesh Public Service Commission", "UPPSC", "UP PSC"],
+  rpsc: ["Rajasthan Public Service Commission", "RPSC"],
+  mppsc: ["Madhya Pradesh Public Service Commission", "MPPSC", "MP PSC"],
+  mpsc: ["Maharashtra Public Service Commission", "MPSC"],
+  iaf: ["Indian Air Force", "IAF", "Air Force"],
+  navy: ["Indian Navy", "Navy"],
+  isro: ["Indian Space Research Organisation", "Indian Space Research Organization", "ISRO"],
+  drdo: ["Defence Research and Development Organisation", "Defence Research and Development Organization", "Defence Research & Dev. Org.", "DRDO"],
+  tcs: ["Tata Consultancy Services", "TCS"],
+  google: ["Google India", "Google"],
+  upsssc: ["Uttar Pradesh Subordinate Services Selection Commission", "UPSSSC", "UP SSSC"],
+  // "UPPBPB" is the board's own Hindi-initial abbreviation (its site is uppbpb.gov.in); the records use it as their id.
+  upprpb: ["Uttar Pradesh Police Recruitment and Promotion Board", "UP Police Recruitment and Promotion Board", "UPPRPB", "UPPBPB"],
+  btsc: ["Bihar Technical Service Commission", "BTSC"],
+  mpesb: ["Madhya Pradesh Employees Selection Board", "MP Employees Selection Board", "MPESB", "MP ESB"],
+};
 
-  if (nameLower.includes("railway") || nameLower.includes("rrb")) return ORG_REGISTRY.rrb;
-  if (nameLower.includes("bihar") || nameLower.includes("bpsc")) return ORG_REGISTRY.bpsc;
-  if (nameLower.includes("staff selection") || nameLower.includes("ssc")) return ORG_REGISTRY.ssc;
-  if (nameLower.includes("union public") || nameLower.includes("upsc")) return ORG_REGISTRY.upsc;
-  if (nameLower.includes("ibps") || nameLower.includes("banking personnel")) return ORG_REGISTRY.ibps;
-  if (nameLower.includes("state bank") || nameLower.includes("sbi")) return ORG_REGISTRY.sbi;
-  if (nameLower.includes("iaf") || nameLower.includes("air force") || nameLower.includes("afcat")) return ORG_REGISTRY.iaf;
-  if (nameLower.includes("navy")) return ORG_REGISTRY.navy;
-  if (nameLower.includes("isro") || nameLower.includes("space research")) return ORG_REGISTRY.isro;
-  if (nameLower.includes("drdo")) return ORG_REGISTRY.drdo;
-  if (nameLower.includes("uttar pradesh") || nameLower.includes("uppsc")) return ORG_REGISTRY.uppsc;
-  if (nameLower.includes("rajasthan") || nameLower.includes("rpsc")) return ORG_REGISTRY.rpsc;
-  if (nameLower.includes("madhya pradesh") || nameLower.includes("mppsc")) return ORG_REGISTRY.mppsc;
-  if (nameLower.includes("maharashtra") || nameLower.includes("mpsc")) return ORG_REGISTRY.mpsc;
-  if (nameLower.includes("tcs") || nameLower.includes("tata consultancy")) return ORG_REGISTRY.tcs;
-  if (nameLower.includes("google")) return ORG_REGISTRY.google;
+/**
+ * Lower case; "&" read as "and"; every run of other punctuation or space becomes one space; then a run of two or
+ * more single letters is joined, so a dotted abbreviation reads as the abbreviation ("U.P. P.S.C." → "uppsc",
+ * "S.S.C." → "ssc"). Words of two or more letters are never joined ("UP PSC" stays "up psc").
+ */
+export function normalizeOrgName(name: string): string {
+  const words = name.toLowerCase().replace(/&/g, " and ").replace(/[^a-z0-9]+/g, " ").trim().split(" ");
+  const out: string[] = [];
+  let joining = false; // the last word in `out` is a run of single letters
+  for (const w of words) {
+    const single = /^[a-z]$/.test(w);
+    if (single && joining) out[out.length - 1] += w;
+    else out.push(w);
+    joining = single;
+  }
+  return out.join(" ");
+}
+
+const ALIAS_INDEX: Map<string, OrgIdentity> = new Map(
+  Object.entries(ORG_ALIASES).flatMap(([key, aliases]) => aliases.map((a) => [normalizeOrgName(a), ORG_REGISTRY[key]] as const)),
+);
+
+/**
+ * The registered body a name stands for, or null. The name itself must be that body: the whole name, or the name
+ * with its bracketed parts removed, must equal an alias. A bracketed part only confirms: if it names a different
+ * body the result is null; it never supplies a body the main name does not ("Bihar Forest Board (BPSC)" → null).
+ */
+function matchRegistered(organizationName: string): OrgIdentity | null {
+  const whole = ALIAS_INDEX.get(normalizeOrgName(organizationName));
+  if (whole) return whole;
+  const main = ALIAS_INDEX.get(normalizeOrgName(organizationName.replace(/\([^()]*\)/g, " ")));
+  if (!main) return null;
+  const brackets = [...organizationName.matchAll(/\(([^()]*)\)/g)].map((m) => ALIAS_INDEX.get(normalizeOrgName(m[1])));
+  return brackets.every((o) => !o || o.id === main.id) ? main : null;
+}
+
+export function getOrgIdentity(organizationName: string | null | undefined): OrgIdentity {
+  organizationName = typeof organizationName === "string" ? organizationName.trim() : "";
+  const registered = matchRegistered(organizationName);
+  if (registered) return registered;
 
   const words = organizationName.trim().split(/\s+/);
   const shortName = words.length >= 2 ? (words[0][0] + words[1][0]).toUpperCase() : organizationName.slice(0, 3).toUpperCase();

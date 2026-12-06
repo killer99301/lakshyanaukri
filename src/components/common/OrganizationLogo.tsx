@@ -40,7 +40,15 @@ export const OrganizationLogo: React.FC<OrganizationLogoProps> = ({
           {org.officialLogoSvg}
         </div>
       ) : org.shortName ? (
-        <span className={cn("font-black uppercase tracking-tighter", org.textColor)}>
+        <span
+          className={cn(
+            "font-black uppercase tracking-tighter",
+            // Six-letter short names (UPSSSC, UPPRPB) would be cut off in the two small boxes.
+            org.shortName.length >= 6 && size === "sm" && "text-[8px]",
+            org.shortName.length >= 6 && size === "md" && "text-[9px]",
+            org.textColor
+          )}
+        >
           {org.shortName}
         </span>
       ) : (
