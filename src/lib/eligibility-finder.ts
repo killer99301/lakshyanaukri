@@ -129,7 +129,9 @@ function ageNote(check: AgeCheck): FinderPart {
     case "WITHIN_RELAXED":
       return {
         verdict: "OK",
-        note: check.categoryMax
+        note: check.maxOptions
+          ? "Your age is within every upper age printed that could apply to you."
+          : check.categoryMax
           ? `Your age is within the upper age of ${check.categoryMax.max} printed for your category.`
           : `Your age is within the limit with the ${check.relaxation?.years}-year relaxation for your category.`,
       };
@@ -138,8 +140,14 @@ function ageNote(check: AgeCheck): FinderPart {
     case "TOO_YOUNG":
       return { verdict: "NO", note: "You are below the minimum age." };
     case "TOO_OLD":
-      return { verdict: "NO", note: "You are above the upper age limit." };
+      return { verdict: "NO", note: check.maxOptions ? "You are above every upper age printed that could apply to you." : "You are above the upper age limit." };
     case "RELAXATION_UNKNOWN":
+      if (check.maxOptions && check.maxOptions.length > 1) {
+        return { verdict: "CHECK", note: "Different upper ages printed in the notice could apply to you, and which one governs is not stated. Check the official notification." };
+      }
+      if (check.maxOptions) {
+        return { verdict: "CHECK", note: "You are past the upper age printed for you; another relaxation that applies to you may change that, but its years are not stated. Check the official rules." };
+      }
       return check.combinable
         ? { verdict: "CHECK", note: "No single relaxation that applies to you is enough; two together would be, but whether they can be combined is not stated. Check the official rules." }
         : { verdict: "CHECK", note: "You are above the standard age limit; a relaxation for your category may apply, but its years are not stated. Check the official rules." };

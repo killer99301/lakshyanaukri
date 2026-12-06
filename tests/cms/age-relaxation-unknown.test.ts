@@ -12,7 +12,7 @@
 //  RU03  disability rows without years follow the same disability rule
 //  RU04  rows that say there is none, give 0 years, or are for other grounds stay definite
 //  RU05  date-of-birth windows: the same rule on the earliest date
-//  RU06  an upper age printed for the category itself stays definite
+//  RU06  an upper age printed for the category, with a relaxation without years: not a definite "over" (RU06 correction)
 //  RU07  the "Which jobs can I apply for?" finder says "check", not "not eligible"
 //  RU08  the wording names no number and points to the rules
 //
@@ -124,10 +124,14 @@ test("RU05 date-of-birth windows: the same rule on the earliest date", () => {
   assert.equal(checkAge(window, "2010-01-01", "SC", false).verdict, "TOO_YOUNG");
 });
 
-test("RU06 an upper age printed for the category itself stays definite", () => {
+test("RU06 an upper age printed for the category, with a relaxation without years, is not a definite \"over\"", () => {
   const printed: AgeLimit = { min: 18, max: 40, asOf: "2026-07-01", categoryMax: [{ category: "SC", max: 45 }], relaxation: [SC_ST_UNKNOWN] };
-  assert.equal(checkAge(printed, "1979-01-01", "SC", false).verdict, "TOO_OLD", "47 is past the printed 45");
+  // Owner's RU06 correction (6 Dec 2026): the record does not establish that the printed 45 already includes the
+  // relaxation, so 47 is left open; no years are assumed.
+  assert.equal(checkAge(printed, "1979-01-01", "SC", false).verdict, "RELAXATION_UNKNOWN", "47 is past the printed 45");
   assert.equal(checkAge(printed, "1984-01-01", "SC", false).verdict, "WITHIN_RELAXED");
+  // Without that relaxation the printed figure stays definite.
+  assert.equal(checkAge({ ...printed, relaxation: [] }, "1979-01-01", "SC", false).verdict, "TOO_OLD");
 });
 
 test("RU07 the job finder says \"check\", not \"not eligible\"", () => {

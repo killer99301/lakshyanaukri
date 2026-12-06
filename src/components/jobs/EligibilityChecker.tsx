@@ -76,14 +76,30 @@ export function atUpperLimitText(o: {
 
 /**
  * The explanation for a visitor over the standard limit whose category has a relaxation printed without its number of
- * years, or who would be inside only if two printed relaxations could be combined. No number is assumed and nothing is
- * added up, so whether they are eligible is left to the rules the notice points to.
+ * years, who would be inside only if two printed relaxations could be combined, or whose answer depends on which of two
+ * printed upper ages governs. No number is assumed, nothing is added up and no figure is chosen, so whether they are
+ * eligible is left to the notice and the rules it points to.
  */
 export function unknownRelaxationText(o: {
   max?: number; bornFrom?: string; category?: string;
   /** Two relaxations that both apply, each with its printed years, when only the two together would be enough. */
   combine?: [{ category: string; years?: number }, { category: string; years?: number }];
+  /** The upper ages that could govern, lowest first, when the record does not say which one does. */
+  options?: { category: string; max: number }[];
 }): string {
+  if (o.options?.length) {
+    const figures = o.options.map((r) => `${r.max} years (${r.category})`);
+    const listed = figures.length > 1 ? `${figures.slice(0, -1).join(", ")} and ${figures[figures.length - 1]}` : figures[0];
+    const also = o.category
+      ? ` A relaxation for ${o.category} may also apply, but its number of years is not stated here, nor whether the`
+        + " printed upper age already includes it."
+      : "";
+    return (o.options.length > 1
+      ? `Different upper age limits could apply to you: ${listed}. Whether you are eligible depends on which of them `
+        + "governs, and that is not stated here."
+      : `You are past the upper age of ${listed}.`)
+      + also + " Please check the official notification and the applicable government rules.";
+  }
   // A date-of-birth window is what the check compared with, when there is one.
   const limit = o.bornFrom
     ? `the earliest date of birth allowed (${formatDate(o.bornFrom)})`
@@ -194,9 +210,15 @@ export function EligibilityChecker({ ageLimit }: { ageLimit?: AgeLimit }) {
                 On {formatDate(limit.asOf)} you will be {describeAge(result.age)} old.
               </p>
             )}
-            {result.categoryMax && (
+            {result.categoryMax && !result.maxOptions && (
               <p className="text-xs font-semibold">
                 Upper age printed for {result.categoryMax.category}: {result.categoryMax.max} years.
+              </p>
+            )}
+            {result.maxOptions && result.verdict !== "RELAXATION_UNKNOWN" && (
+              <p className="text-xs font-semibold" data-max-options>
+                Upper ages that could apply to you: {result.maxOptions.map((r) => `${r.max} years (${r.category})`).join(", ")}.
+                {result.verdict === "TOO_OLD" ? " You are past all of them." : " You are under all of them."}
               </p>
             )}
             {byBirthDate && limit && (
@@ -233,6 +255,7 @@ export function EligibilityChecker({ ageLimit }: { ageLimit?: AgeLimit }) {
                 {unknownRelaxationText({
                   max: limit?.max, bornFrom: limit?.bornFrom, category: result.unquantified?.category,
                   ...(result.combinable ? { combine: result.combinable } : {}),
+                  ...(result.maxOptions ? { options: result.maxOptions } : {}),
                 })}
               </p>
             )}

@@ -13,9 +13,10 @@
 //     told to check the notice, because notices word this two different ways
 //   - relaxations are never added together, and ticking PwBD never takes a
 //     category's own relaxation away
-//   - when the answer hangs on a relaxation printed without its years, or on
-//     whether two relaxations may be combined, it is "cannot be determined
-//     automatically", never a definite no and never an assumed number
+//   - when the answer hangs on a relaxation printed without its years, on
+//     whether two relaxations may be combined, or on which of two printed upper
+//     ages governs, it is "cannot be determined automatically", never a
+//     definite yes or no and never an assumed number
 
 import type { AgeLimit, AgeRelaxation, CategoryMaxAge, PostAgeRange } from "@/types";
 
@@ -181,32 +182,65 @@ export function findUnquantifiedRelaxation(
   return relaxationsFor(relaxations, category, pwbd).withoutYears[0];
 }
 
+/** Every printed upper age that could govern this visitor, lowest first, one row per figure. */
+export interface CategoryMaxOptions {
+  rows: CategoryMaxAge[];
+  /**
+   * PwBD is ticked and the only figure that applies is a disability row naming no category, with nothing printed for
+   * the visitor's category itself: the category's own relaxation, if one is printed, is then the other reading.
+   */
+  genericDisabilityOnly: boolean;
+}
+
 /**
- * The upper age printed for this visitor's category, if the record has one
- * row that clearly applies. Rows for other grounds (women, ex-servicemen…)
- * are not used, and two rows that disagree are no answer: nothing is chosen.
+ * The printed upper ages that could govern this visitor. Rows for other grounds (women, ex-servicemen…) are never
+ * used. Where the rows on record do not settle which figure governs, every figure that could is returned, so the
+ * verdict can be definite only when it is the same under each of them (owner's category-maximum fix, 6 Dec 2026):
+ *   - not ticked: the rows printed for the category;
+ *   - ticked, a disability row naming the category ("PwBD (SC)"): that row, as printed;
+ *   - ticked, only a disability row naming no category: that row, unless the category's own printed figure is higher.
+ *     A disabled candidate's upper age printed below the same category's own is a conflict the record does not
+ *     resolve (a flat cap, or the general candidates' disability figure saved without its category), so both stand.
+ *     Words in a row's label are not read as an override: the record has no field that says so.
  */
-export function findCategoryMax(
+export function categoryMaxOptions(
   rows: CategoryMaxAge[] | undefined,
   category: CasteCategory,
   pwbd: boolean,
-): CategoryMaxAge | undefined {
+): CategoryMaxOptions {
   // A row may name several groups ("अनारक्षित (महिला), पिछड़ा वर्ग … (पुरुष एवं महिला)"): each part is judged on its own,
   // a women-only or other-grounds part is left out, and "(Male and Female)" opens a part to both.
   const parts = (r: CategoryMaxAge) => r.category.split(/[,;]/).map((p) => p.replace(BOTH, " ").trim()).filter(Boolean);
   const usable = (rows ?? []).filter((r) => parts(r).some((p) => !OTHER_GROUNDS.test(p)));
   const forCategory = (r: CategoryMaxAge) => parts(r).some((p) => !OTHER_GROUNDS.test(p) && CATEGORY_PATTERNS[category].test(p));
   const categoryRows = usable.filter((r) => !DISABILITY.test(r.category) && forCategory(r));
-  const found = pwbd
-    ? (() => {
-        const disability = usable.filter((r) => DISABILITY.test(r.category));
-        const own = disability.filter(forCategory);
-        const forDisability = own.length ? own : disability.filter((r) => !namesAnyCategory(r.category));
-        // No upper age printed for disability: the category's own still holds. Ticking the box never takes it away.
-        return forDisability.length ? forDisability : categoryRows;
-      })()
-    : categoryRows;
-  return new Set(found.map((r) => r.max)).size === 1 ? found[0] : undefined;
+  const distinct = (found: CategoryMaxAge[]) =>
+    [...found].sort((a, b) => a.max - b.max).filter((r, i, all) => i === 0 || all[i - 1].max !== r.max);
+  if (!pwbd) return { rows: distinct(categoryRows), genericDisabilityOnly: false };
+
+  const disability = usable.filter((r) => DISABILITY.test(r.category));
+  const own = disability.filter(forCategory);
+  if (own.length) return { rows: distinct(own), genericDisabilityOnly: false };
+  const generic = disability.filter((r) => !namesAnyCategory(r.category));
+  // No upper age printed for disability: the category's own still holds. Ticking the box never takes it away.
+  if (!generic.length) return { rows: distinct(categoryRows), genericDisabilityOnly: false };
+  if (!categoryRows.length) return { rows: distinct(generic), genericDisabilityOnly: true };
+  const lowestDisability = Math.min(...generic.map((r) => r.max));
+  const highestOwn = Math.max(...categoryRows.map((r) => r.max));
+  return { rows: distinct(lowestDisability >= highestOwn ? generic : [...generic, ...categoryRows]), genericDisabilityOnly: false };
+}
+
+/**
+ * The upper age printed for this visitor's category, if exactly one printed figure could govern. Rows for other
+ * grounds are not used, and rows that disagree are no single answer: nothing is chosen.
+ */
+export function findCategoryMax(
+  rows: CategoryMaxAge[] | undefined,
+  category: CasteCategory,
+  pwbd: boolean,
+): CategoryMaxAge | undefined {
+  const { rows: found } = categoryMaxOptions(rows, category, pwbd);
+  return found.length === 1 ? found[0] : undefined;
 }
 
 const sameCategory = (a: string, b: string) => a.replace(/\s+/g, " ").trim().toLowerCase() === b.replace(/\s+/g, " ").trim().toLowerCase();
@@ -236,7 +270,7 @@ export type AgeVerdict =
   | "CHECK_NOTICE"      // has already turned the upper age: over the limit under most notices
   | "TOO_YOUNG"
   | "TOO_OLD"
-  | "RELAXATION_UNKNOWN" // over the limit, but a relaxation that applies has no years on record, or two may combine
+  | "RELAXATION_UNKNOWN" // a relaxation that applies has no years on record, two may combine, or printed upper ages conflict
   | "UNKNOWN";          // the record cannot answer
 
 export interface AgeCheck {
@@ -254,6 +288,12 @@ export interface AgeCheck {
   combinable?: [AgeRelaxation, AgeRelaxation];
   /** The upper age printed for the visitor's category, when that was used. */
   categoryMax?: CategoryMaxAge;
+  /**
+   * Every upper age that could govern this visitor, lowest first, when the record does not settle which one does
+   * (or, for RELAXATION_UNKNOWN from a printed figure, the figures past which a relaxation without years may apply).
+   * A row may be the category's own relaxation over the standard limit rather than a printed figure: its label says so.
+   */
+  maxOptions?: CategoryMaxAge[];
   /** Why there is no answer, for UNKNOWN. */
   reason?: string;
 }
@@ -302,6 +342,43 @@ function checkBornWindow(limit: AgeLimit, dobIso: string, category: CasteCategor
   return { verdict: "TOO_OLD", ...(relaxation ? { relaxation } : {}), ...withAge };
 }
 
+/**
+ * The verdict against printed upper ages. With one figure it is used as printed. With several that could govern, the
+ * answer is definite only when it is the same under every one of them; otherwise it is "cannot be determined
+ * automatically", never the lower or the higher figure chosen silently. Figures are never added together.
+ * A relaxation that applies to the visitor and is recorded without its years keeps a visitor past every figure from a
+ * definite "over the limit": the record does not establish that the printed figure already includes it (owner's RU06
+ * correction, 6 Dec 2026). Denials and rows for other grounds are not relaxations, and no years are assumed.
+ */
+function checkPrintedMax(limit: AgeLimit, printed: CategoryMaxOptions, age: ExactAge, category: CasteCategory, pwbd: boolean): AgeCheck {
+  const options = [...printed.rows];
+  const unquantified = relaxationsFor(limit.relaxation, category, pwbd).withoutYears[0];
+  // Only a generic disability figure is printed and nothing for the category itself: the category's own relaxation over
+  // the standard limit is the other reading. A number of years gives one more figure, if it is higher.
+  if (printed.genericDisabilityOnly && limit.max != null) {
+    const best = [...relaxationsFor(limit.relaxation, category, false).withYears].sort(byYears)[0];
+    if (best?.years && limit.max + best.years > options[0].max) {
+      options.push({ category: `${best.category} relaxation (${limit.max} + ${best.years} years)`, max: limit.max + best.years });
+    }
+  }
+  options.sort((a, b) => a.max - b.max);
+  const outcome = (max: number) => (age.years < max ? "IN" : age.years === max ? "EDGE" : "OUT");
+  const outcomes = new Set(options.map((r) => outcome(r.max)));
+  const several = options.length > 1 ? { maxOptions: options } : {};
+  const lowest = options[0];
+  if (outcomes.size === 1 && outcomes.has("IN")) {
+    const over = limit.max != null && lowest.max > limit.max;
+    return { verdict: over ? "WITHIN_RELAXED" : "WITHIN", age, categoryMax: lowest, effectiveMax: lowest.max, ...several };
+  }
+  if (unquantified) return { verdict: "RELAXATION_UNKNOWN", age, unquantified, maxOptions: options };
+  if (outcomes.size > 1) return { verdict: "RELAXATION_UNKNOWN", age, maxOptions: options };
+  // The same outcome under every figure. Only a single figure can put the age exactly on it.
+  if (outcomes.has("EDGE")) return { verdict: "CHECK_NOTICE", age, categoryMax: lowest, effectiveMax: lowest.max };
+  const highest = options[options.length - 1];
+  const highestPrinted = [...printed.rows].sort((a, b) => b.max - a.max)[0];
+  return { verdict: "TOO_OLD", age, categoryMax: highestPrinted, effectiveMax: highest.max, ...several };
+}
+
 export function checkAge(limit: AgeLimit | undefined, dobIso: string, category: CasteCategory, pwbd: boolean): AgeCheck {
   if (limit && (limit.bornFrom || limit.bornTo)) return checkBornWindow(limit, dobIso, category, pwbd);
   if (!limit || (limit.min == null && limit.max == null && !limit.categoryMax?.length)) {
@@ -319,13 +396,8 @@ export function checkAge(limit: AgeLimit | undefined, dobIso: string, category: 
 
   // An upper age printed for the visitor's own category is used as printed:
   // nothing is added to it and nothing is worked out from it.
-  const printed = findCategoryMax(limit.categoryMax, category, pwbd);
-  if (printed) {
-    const over = limit.max != null && printed.max > limit.max;
-    if (age.years < printed.max) return { verdict: over ? "WITHIN_RELAXED" : "WITHIN", age, categoryMax: printed, effectiveMax: printed.max };
-    if (age.years === printed.max) return { verdict: "CHECK_NOTICE", age, categoryMax: printed, effectiveMax: printed.max };
-    return { verdict: "TOO_OLD", age, categoryMax: printed, effectiveMax: printed.max };
-  }
+  const printed = categoryMaxOptions(limit.categoryMax, category, pwbd);
+  if (printed.rows.length) return checkPrintedMax(limit, printed, age, category, pwbd);
   if (limit.max == null) {
     return limit.categoryMax?.length
       ? { verdict: "UNKNOWN", age, reason: "The notice prints upper ages by category, and none on record clearly matches yours. Check the notification." }
