@@ -140,7 +140,9 @@ function ageNote(check: AgeCheck): FinderPart {
     case "TOO_OLD":
       return { verdict: "NO", note: "You are above the upper age limit." };
     case "RELAXATION_UNKNOWN":
-      return { verdict: "CHECK", note: "You are above the standard age limit; a relaxation for your category may apply, but its years are not stated. Check the official rules." };
+      return check.combinable
+        ? { verdict: "CHECK", note: "No single relaxation that applies to you is enough; two together would be, but whether they can be combined is not stated. Check the official rules." }
+        : { verdict: "CHECK", note: "You are above the standard age limit; a relaxation for your category may apply, but its years are not stated. Check the official rules." };
     default:
       return { verdict: "CHECK", note: check.reason ?? "The age limit for this job is not on record yet." };
   }

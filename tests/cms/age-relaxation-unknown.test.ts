@@ -90,9 +90,11 @@ test("RU02 numeric relaxations and normal limits are unchanged", () => {
   assert.equal(checkAge(NUMERIC, "1990-01-01", "SC", false).verdict, "TOO_OLD", "past the printed 5 years");
   assert.equal(checkAge(NUMERIC, "1990-01-01", "EWS", false).verdict, "TOO_OLD");
   assert.equal(checkAge(NUMERIC, "1998-01-01", "OBC", false).verdict, "WITHIN_RELAXED");
-  // A printed number wins over a row without one for the same visitor: the number is what is known.
+  // A printed number and a row without one, both for SC: inside the 5 years the number settles it; past them the other
+  // row could still apply and neither is assumed to take priority, so the answer is left open (PwBD fix, 6 Dec 2026).
   const both: AgeLimit = { ...NUMERIC, relaxation: [{ category: "SC", years: 5 }, { category: "SC (other notified)", text: "as per rules" }] };
-  assert.equal(checkAge(both, "1990-01-01", "SC", false).verdict, "TOO_OLD");
+  assert.equal(checkAge(both, "1996-01-01", "SC", false).verdict, "WITHIN_RELAXED");
+  assert.equal(checkAge(both, "1990-01-01", "SC", false).verdict, "RELAXATION_UNKNOWN");
   assert.equal(findRelaxation(UPSSSC.relaxation, "SC", false), undefined, "findRelaxation still uses only rows with years");
 });
 
@@ -100,7 +102,8 @@ test("RU03 disability rows without years follow the same disability rule", () =>
   const limit: AgeLimit = { min: 18, max: 30, asOf: "2026-01-01", relaxation: [{ category: "PwBD", text: "as per Government rules" }] };
   assert.equal(checkAge(limit, "1990-01-01", "GEN", true).verdict, "RELAXATION_UNKNOWN", "ticked: the PwBD row may apply");
   assert.equal(checkAge(limit, "1990-01-01", "GEN", false).verdict, "TOO_OLD", "not ticked: no row for this visitor");
-  assert.equal(findUnquantifiedRelaxation(UPSSSC.relaxation, "SC", true), undefined, "a plain category row is not used for a PwBD visitor, as with rows that have years");
+  // Ticking PwBD never takes the category's own row away (PwBD fix, 6 Dec 2026; see age-relaxation-pwbd.test.ts).
+  assert.equal(findUnquantifiedRelaxation(UPSSSC.relaxation, "SC", true)?.category, SC_ST_UNKNOWN.category);
 });
 
 test("RU04 rows that say there is none, give 0 years, or are for other grounds stay definite", () => {

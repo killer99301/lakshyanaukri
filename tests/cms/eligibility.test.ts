@@ -113,8 +113,9 @@ test("EL05 disability rows apply only when ticked; category-specific row preferr
   assert.equal(findRelaxation(LIMIT.relaxation, "GEN", true)?.years, 10);
   assert.equal(findRelaxation(LIMIT.relaxation, "EWS", true)?.years, 10);
   assert.equal(findRelaxation(LIMIT.relaxation, "SC", true)?.years, 15);
-  // No "PwBD + OBC" row and no plain PwBD row here: nothing is guessed.
-  assert.equal(findRelaxation(LIMIT.relaxation, "OBC", true), undefined);
+  // No "PwBD + OBC" row and no plain PwBD row here: no disability figure is guessed, but the OBC row itself still
+  // applies, because ticking the box never takes a category's own relaxation away (owner's PwBD fix, 6 Dec 2026).
+  assert.equal(findRelaxation(LIMIT.relaxation, "OBC", true)?.category, "OBC (Non-Creamy Layer)");
   // A plain PwBD row applies to every category, and never without the tick.
   const plain = [{ category: "SC/ST", years: 5 }, { category: "Person with Benchmark Disability (PwBD)", years: 10 }];
   assert.equal(findRelaxation(plain, "OBC", true)?.years, 10);

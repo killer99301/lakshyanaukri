@@ -76,13 +76,24 @@ export function atUpperLimitText(o: {
 
 /**
  * The explanation for a visitor over the standard limit whose category has a relaxation printed without its number of
- * years. No number is assumed, so whether they are eligible is left to the rules the notice points to.
+ * years, or who would be inside only if two printed relaxations could be combined. No number is assumed and nothing is
+ * added up, so whether they are eligible is left to the rules the notice points to.
  */
-export function unknownRelaxationText(o: { max?: number; bornFrom?: string; category?: string }): string {
+export function unknownRelaxationText(o: {
+  max?: number; bornFrom?: string; category?: string;
+  /** Two relaxations that both apply, each with its printed years, when only the two together would be enough. */
+  combine?: [{ category: string; years?: number }, { category: string; years?: number }];
+}): string {
   // A date-of-birth window is what the check compared with, when there is one.
   const limit = o.bornFrom
     ? `the earliest date of birth allowed (${formatDate(o.bornFrom)})`
     : o.max != null ? `the standard upper age limit of ${o.max} years` : "the standard age limit";
+  if (o.combine) {
+    const [a, b] = o.combine.map((r) => `${r.category}${r.years ? ` (${r.years} years)` : ""}`);
+    return `You are past ${limit}, and no single relaxation that applies to you is enough on its own. Relaxations for ${a} `
+      + `and ${b} may both apply, but whether they can be combined is not stated here. Please consult the applicable `
+      + "government rules and the official notification.";
+  }
   return `You are past ${limit}. Category-based age relaxation may apply`
     + (o.category ? ` (${o.category})` : "")
     + ", but the number of years is not stated here. Please consult the applicable government rules and the official notification.";
@@ -219,7 +230,10 @@ export function EligibilityChecker({ ageLimit }: { ageLimit?: AgeLimit }) {
             )}
             {result.verdict === "RELAXATION_UNKNOWN" && (
               <p className="text-xs font-semibold" data-relaxation-unknown>
-                {unknownRelaxationText({ max: limit?.max, bornFrom: limit?.bornFrom, category: result.unquantified?.category })}
+                {unknownRelaxationText({
+                  max: limit?.max, bornFrom: limit?.bornFrom, category: result.unquantified?.category,
+                  ...(result.combinable ? { combine: result.combinable } : {}),
+                })}
               </p>
             )}
             {result.verdict === "TOO_OLD" && !result.relaxation && !result.categoryMax && (

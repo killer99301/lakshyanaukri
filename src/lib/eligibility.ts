@@ -11,6 +11,11 @@
 //     category the visitor picked; nothing is assumed from general rules
 //   - a visitor who has completed the upper age but not the next birthday is
 //     told to check the notice, because notices word this two different ways
+//   - relaxations are never added together, and ticking PwBD never takes a
+//     category's own relaxation away
+//   - when the answer hangs on a relaxation printed without its years, or on
+//     whether two relaxations may be combined, it is "cannot be determined
+//     automatically", never a definite no and never an assumed number
 
 import type { AgeLimit, AgeRelaxation, CategoryMaxAge, PostAgeRange } from "@/types";
 
@@ -88,57 +93,92 @@ const CATEGORY_PATTERNS: Record<CasteCategory, RegExp> = {
 const namesAnyCategory = (text: string) =>
   (Object.keys(CATEGORY_PATTERNS) as CasteCategory[]).some((c) => CATEGORY_PATTERNS[c].test(text));
 
+const hasYears = (r: AgeRelaxation) => typeof r.years === "number" && r.years > 0;
+
+// Words that say there is no relaxation ("Nil", "Not admissible", "छूट अनुमन्य नहीं"): such a row grants nothing, so it
+// is neither a relaxation nor one of unknown length.
+const NO_RELAXATION =
+  /\b(?:nil|none|no (?:age )?relaxation|not (?:applicable|admissible|allowed|available|permissible|permitted|granted|eligible))\b|(?:छूट|शिथिलता)\s*(?:नहीं|(?:अनुमन्य|देय|लागू|मान्य)\s*नहीं)|कोई\s*छूट\s*नहीं/i;
+
+/** The relaxation rows that apply to one visitor, by what the record says about them. */
+export interface VisitorRelaxations {
+  /** Rows with a number of years. Each is a relaxation on its own: their years are never added together. */
+  withYears: AgeRelaxation[];
+  /** Rows printed without a number of years. Never turned into years: they only stop a definite "over the limit". */
+  withoutYears: AgeRelaxation[];
+  /**
+   * A disability row that names no category, and the visitor's own category row (both with years). They are two
+   * different grounds, and whether a notice lets a candidate combine them is not on record.
+   */
+  combinable?: [AgeRelaxation, AgeRelaxation];
+}
+
 /**
- * The relaxation row that applies to this visitor, if the record has one.
- * A disability row is used only for a visitor who ticked the box, and a plain
- * category row only for one who did not — the two are never added together.
+ * Every relaxation row that applies to this visitor.
+ * - A plain category row ("SC/ST: 5 years") applies to every candidate of that category, whether or not the
+ *   disability box is ticked: ticking it never takes a category's relaxation away.
+ * - A disability row applies only when the box is ticked. One that names the visitor's category ("PwBD (SC/ST): 15")
+ *   is that group's own figure; without one, a disability row naming no category ("PwBD: 10") applies to every category.
+ * - Rows for other grounds (ex-servicemen, women, government service…), rows of 0 years and rows that say there is no
+ *   relaxation are never used.
+ */
+export function relaxationsFor(
+  relaxations: AgeRelaxation[] | undefined,
+  category: CasteCategory,
+  pwbd: boolean,
+): VisitorRelaxations {
+  const usable = (relaxations ?? []).filter(
+    (r) => (hasYears(r) || typeof r.years !== "number") && !OTHER_GROUNDS.test(r.category) && !NO_RELAXATION.test(`${r.category} ${r.text ?? ""}`),
+  );
+  const forCategory = (r: AgeRelaxation) => CATEGORY_PATTERNS[category].test(r.category);
+  const own = usable.filter((r) => !DISABILITY.test(r.category) && forCategory(r));
+  let disability: AgeRelaxation[] = [];
+  let generic = false;
+  if (pwbd) {
+    const rows = usable.filter((r) => DISABILITY.test(r.category));
+    disability = rows.filter(forCategory);
+    if (!disability.length) {
+      disability = rows.filter((r) => !namesAnyCategory(r.category));
+      generic = disability.length > 0;
+    }
+  }
+  const all = [...disability, ...own];
+  const withYears = all.filter(hasYears);
+  const disabilityYears = generic ? disability.filter(hasYears).sort(byYears)[0] : undefined;
+  const ownYears = own.filter(hasYears).sort(byYears)[0];
+  return {
+    withYears,
+    withoutYears: all.filter((r) => !hasYears(r)),
+    ...(disabilityYears && ownYears ? { combinable: [disabilityYears, ownYears] as [AgeRelaxation, AgeRelaxation] } : {}),
+  };
+}
+
+const byYears = (a: AgeRelaxation, b: AgeRelaxation) => (b.years ?? 0) - (a.years ?? 0);
+
+/**
+ * The relaxation with years that does the most for this visitor, if any applies (see relaxationsFor). Rows are never
+ * added together.
  */
 export function findRelaxation(
   relaxations: AgeRelaxation[] | undefined,
   category: CasteCategory,
   pwbd: boolean,
 ): AgeRelaxation | undefined {
-  return rowForVisitor((relaxations ?? []).filter((r) => hasYears(r) && !OTHER_GROUNDS.test(r.category)), category, pwbd);
+  return [...relaxationsFor(relaxations, category, pwbd).withYears].sort(byYears)[0];
 }
-
-const hasYears = (r: AgeRelaxation) => typeof r.years === "number" && r.years > 0;
-
-/** Of the usable rows, the one for this visitor: the disability rule and category matching of findRelaxation. */
-function rowForVisitor(rows: AgeRelaxation[], category: CasteCategory, pwbd: boolean): AgeRelaxation | undefined {
-  const forCategory = (r: AgeRelaxation) => CATEGORY_PATTERNS[category].test(r.category);
-
-  if (pwbd) {
-    const disability = rows.filter((r) => DISABILITY.test(r.category));
-    return (
-      disability.find(forCategory) ??
-      // "PwBD: 10 years" with no category named applies to every category.
-      disability.find((r) => !namesAnyCategory(r.category))
-    );
-  }
-  return rows.find((r) => !DISABILITY.test(r.category) && forCategory(r));
-}
-
-// Words that say there is no relaxation: such a row is not one of unknown length.
-const NO_RELAXATION = /\b(?:nil|none|no relaxation|not applicable)\b|कोई छूट नहीं/i;
 
 /**
  * A relaxation printed for this visitor's category without its number of years
  * ("SC, ST and other notified categories: as set by the Government"). It is
- * matched to visitors exactly as a row with years is (same categories, same
- * disability rule, never other grounds), but its length is unknown, so it is
- * never added to an age: it only stops a definite "over the limit".
+ * matched to visitors exactly as a row with years is, but its length is
+ * unknown, so it is never added to an age: it only stops a definite "over the limit".
  */
 export function findUnquantifiedRelaxation(
   relaxations: AgeRelaxation[] | undefined,
   category: CasteCategory,
   pwbd: boolean,
 ): AgeRelaxation | undefined {
-  return rowForVisitor(
-    // No years given at all; a row that says 0 years states that there is none.
-    (relaxations ?? []).filter((r) => typeof r.years !== "number" && !OTHER_GROUNDS.test(r.category) && !NO_RELAXATION.test(r.text ?? "")),
-    category,
-    pwbd,
-  );
+  return relaxationsFor(relaxations, category, pwbd).withoutYears[0];
 }
 
 /**
@@ -156,13 +196,16 @@ export function findCategoryMax(
   const parts = (r: CategoryMaxAge) => r.category.split(/[,;]/).map((p) => p.replace(BOTH, " ").trim()).filter(Boolean);
   const usable = (rows ?? []).filter((r) => parts(r).some((p) => !OTHER_GROUNDS.test(p)));
   const forCategory = (r: CategoryMaxAge) => parts(r).some((p) => !OTHER_GROUNDS.test(p) && CATEGORY_PATTERNS[category].test(p));
+  const categoryRows = usable.filter((r) => !DISABILITY.test(r.category) && forCategory(r));
   const found = pwbd
     ? (() => {
         const disability = usable.filter((r) => DISABILITY.test(r.category));
         const own = disability.filter(forCategory);
-        return own.length ? own : disability.filter((r) => !namesAnyCategory(r.category));
+        const forDisability = own.length ? own : disability.filter((r) => !namesAnyCategory(r.category));
+        // No upper age printed for disability: the category's own still holds. Ticking the box never takes it away.
+        return forDisability.length ? forDisability : categoryRows;
       })()
-    : usable.filter((r) => !DISABILITY.test(r.category) && forCategory(r));
+    : categoryRows;
   return new Set(found.map((r) => r.max)).size === 1 ? found[0] : undefined;
 }
 
@@ -193,7 +236,7 @@ export type AgeVerdict =
   | "CHECK_NOTICE"      // has already turned the upper age: over the limit under most notices
   | "TOO_YOUNG"
   | "TOO_OLD"
-  | "RELAXATION_UNKNOWN" // over the printed limit, but a relaxation for the category has no years on record
+  | "RELAXATION_UNKNOWN" // over the limit, but a relaxation that applies has no years on record, or two may combine
   | "UNKNOWN";          // the record cannot answer
 
 export interface AgeCheck {
@@ -204,6 +247,11 @@ export interface AgeCheck {
   relaxation?: AgeRelaxation;
   /** For RELAXATION_UNKNOWN: the relaxation row printed for the category without its number of years. */
   unquantified?: AgeRelaxation;
+  /**
+   * For RELAXATION_UNKNOWN: a disability row and a category row that both apply. Neither is enough on its own, both
+   * together would be, and whether they may be combined is not on record.
+   */
+  combinable?: [AgeRelaxation, AgeRelaxation];
   /** The upper age printed for the visitor's category, when that was used. */
   categoryMax?: CategoryMaxAge;
   /** Why there is no answer, for UNKNOWN. */
@@ -239,13 +287,18 @@ function checkBornWindow(limit: AgeLimit, dobIso: string, category: CasteCategor
   if (!limit.bornFrom && limit.max != null) return checkAge({ ...limit, bornFrom: undefined, bornTo: undefined }, dobIso, category, pwbd);
   if (!limit.bornFrom || dobIso >= limit.bornFrom) return { verdict: "WITHIN", ...withAge };
 
-  const relaxation = findRelaxation(limit.relaxation, category, pwbd);
+  const rows = relaxationsFor(limit.relaxation, category, pwbd);
+  const relaxation = [...rows.withYears].sort(byYears)[0];
   if (relaxation?.years && dobIso >= yearsEarlier(limit.bornFrom, relaxation.years)) {
     return { verdict: "WITHIN_RELAXED", relaxation, ...withAge };
   }
-  // A relaxation for this category with no years on record could still bring the date inside.
-  const unquantified = relaxation ? undefined : findUnquantifiedRelaxation(limit.relaxation, category, pwbd);
-  if (unquantified) return { verdict: "RELAXATION_UNKNOWN", unquantified, ...withAge };
+  // A relaxation that applies with no years on record could still bring the date inside.
+  if (rows.withoutYears.length) return { verdict: "RELAXATION_UNKNOWN", unquantified: rows.withoutYears[0], ...withAge };
+  // Two grounds that would bring the date inside only if they may be combined.
+  const [a, b] = rows.combinable ?? [];
+  if (a?.years && b?.years && dobIso >= yearsEarlier(limit.bornFrom, a.years + b.years)) {
+    return { verdict: "RELAXATION_UNKNOWN", combinable: [a, b], ...withAge };
+  }
   return { verdict: "TOO_OLD", ...(relaxation ? { relaxation } : {}), ...withAge };
 }
 
@@ -288,14 +341,22 @@ export function checkAge(limit: AgeLimit | undefined, dobIso: string, category: 
 
   if (under(limit.max)) return { verdict: "WITHIN", age };
 
-  const relaxation = findRelaxation(limit.relaxation, category, pwbd);
+  // Each relaxation is tried on its own, the one with the most years first; their years are never added together.
+  const rows = relaxationsFor(limit.relaxation, category, pwbd);
+  const relaxation = [...rows.withYears].sort(byYears)[0];
   const effectiveMax = relaxation?.years ? limit.max + relaxation.years : limit.max;
   if (relaxation && under(effectiveMax)) return { verdict: "WITHIN_RELAXED", age, relaxation, effectiveMax };
 
-  // No relaxation with years applies, but one is printed for this category without its years: it could bring the
-  // visitor inside, by an amount not on record. Never a definite "over the limit", and never an assumed number.
-  const unquantified = relaxation ? undefined : findUnquantifiedRelaxation(limit.relaxation, category, pwbd);
-  if (unquantified) return { verdict: "RELAXATION_UNKNOWN", age, unquantified };
+  // None with years is enough, but one that applies is printed without its years: it could bring the visitor inside,
+  // by an amount not on record. Never a definite "over the limit", and never an assumed number.
+  if (rows.withoutYears.length) return { verdict: "RELAXATION_UNKNOWN", age, unquantified: rows.withoutYears[0] };
+
+  // A disability row naming no category and the visitor's category row: neither is enough on its own, and together
+  // they would be. Whether they may be combined is not on record, so the answer is left open, not "eligible".
+  const [a, b] = rows.combinable ?? [];
+  if (a?.years && b?.years && age.years <= limit.max + a.years + b.years) {
+    return { verdict: "RELAXATION_UNKNOWN", age, combinable: [a, b] };
+  }
 
   // Completed the upper age, not yet the next birthday: "up to 27" and
   // "must not have attained 27" give different answers here.
