@@ -98,7 +98,13 @@ export function findRelaxation(
   category: CasteCategory,
   pwbd: boolean,
 ): AgeRelaxation | undefined {
-  const rows = (relaxations ?? []).filter((r) => typeof r.years === "number" && r.years > 0 && !OTHER_GROUNDS.test(r.category));
+  return rowForVisitor((relaxations ?? []).filter((r) => hasYears(r) && !OTHER_GROUNDS.test(r.category)), category, pwbd);
+}
+
+const hasYears = (r: AgeRelaxation) => typeof r.years === "number" && r.years > 0;
+
+/** Of the usable rows, the one for this visitor: the disability rule and category matching of findRelaxation. */
+function rowForVisitor(rows: AgeRelaxation[], category: CasteCategory, pwbd: boolean): AgeRelaxation | undefined {
   const forCategory = (r: AgeRelaxation) => CATEGORY_PATTERNS[category].test(r.category);
 
   if (pwbd) {
@@ -110,6 +116,29 @@ export function findRelaxation(
     );
   }
   return rows.find((r) => !DISABILITY.test(r.category) && forCategory(r));
+}
+
+// Words that say there is no relaxation: such a row is not one of unknown length.
+const NO_RELAXATION = /\b(?:nil|none|no relaxation|not applicable)\b|कोई छूट नहीं/i;
+
+/**
+ * A relaxation printed for this visitor's category without its number of years
+ * ("SC, ST and other notified categories: as set by the Government"). It is
+ * matched to visitors exactly as a row with years is (same categories, same
+ * disability rule, never other grounds), but its length is unknown, so it is
+ * never added to an age: it only stops a definite "over the limit".
+ */
+export function findUnquantifiedRelaxation(
+  relaxations: AgeRelaxation[] | undefined,
+  category: CasteCategory,
+  pwbd: boolean,
+): AgeRelaxation | undefined {
+  return rowForVisitor(
+    // No years given at all; a row that says 0 years states that there is none.
+    (relaxations ?? []).filter((r) => typeof r.years !== "number" && !OTHER_GROUNDS.test(r.category) && !NO_RELAXATION.test(r.text ?? "")),
+    category,
+    pwbd,
+  );
 }
 
 /**
@@ -164,6 +193,7 @@ export type AgeVerdict =
   | "CHECK_NOTICE"      // has already turned the upper age: over the limit under most notices
   | "TOO_YOUNG"
   | "TOO_OLD"
+  | "RELAXATION_UNKNOWN" // over the printed limit, but a relaxation for the category has no years on record
   | "UNKNOWN";          // the record cannot answer
 
 export interface AgeCheck {
@@ -172,6 +202,8 @@ export interface AgeCheck {
   /** Upper limit after the relaxation, or as printed for the category, when one was used. */
   effectiveMax?: number;
   relaxation?: AgeRelaxation;
+  /** For RELAXATION_UNKNOWN: the relaxation row printed for the category without its number of years. */
+  unquantified?: AgeRelaxation;
   /** The upper age printed for the visitor's category, when that was used. */
   categoryMax?: CategoryMaxAge;
   /** Why there is no answer, for UNKNOWN. */
@@ -211,6 +243,9 @@ function checkBornWindow(limit: AgeLimit, dobIso: string, category: CasteCategor
   if (relaxation?.years && dobIso >= yearsEarlier(limit.bornFrom, relaxation.years)) {
     return { verdict: "WITHIN_RELAXED", relaxation, ...withAge };
   }
+  // A relaxation for this category with no years on record could still bring the date inside.
+  const unquantified = relaxation ? undefined : findUnquantifiedRelaxation(limit.relaxation, category, pwbd);
+  if (unquantified) return { verdict: "RELAXATION_UNKNOWN", unquantified, ...withAge };
   return { verdict: "TOO_OLD", ...(relaxation ? { relaxation } : {}), ...withAge };
 }
 
@@ -256,6 +291,11 @@ export function checkAge(limit: AgeLimit | undefined, dobIso: string, category: 
   const relaxation = findRelaxation(limit.relaxation, category, pwbd);
   const effectiveMax = relaxation?.years ? limit.max + relaxation.years : limit.max;
   if (relaxation && under(effectiveMax)) return { verdict: "WITHIN_RELAXED", age, relaxation, effectiveMax };
+
+  // No relaxation with years applies, but one is printed for this category without its years: it could bring the
+  // visitor inside, by an amount not on record. Never a definite "over the limit", and never an assumed number.
+  const unquantified = relaxation ? undefined : findUnquantifiedRelaxation(limit.relaxation, category, pwbd);
+  if (unquantified) return { verdict: "RELAXATION_UNKNOWN", age, unquantified };
 
   // Completed the upper age, not yet the next birthday: "up to 27" and
   // "must not have attained 27" give different answers here.

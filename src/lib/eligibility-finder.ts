@@ -139,6 +139,8 @@ function ageNote(check: AgeCheck): FinderPart {
       return { verdict: "NO", note: "You are below the minimum age." };
     case "TOO_OLD":
       return { verdict: "NO", note: "You are above the upper age limit." };
+    case "RELAXATION_UNKNOWN":
+      return { verdict: "CHECK", note: "You are above the standard age limit; a relaxation for your category may apply, but its years are not stated. Check the official rules." };
     default:
       return { verdict: "CHECK", note: check.reason ?? "The age limit for this job is not on record yet." };
   }
@@ -166,7 +168,7 @@ export function ageFor(limit: AgeLimit | undefined, input: FinderInput): FinderP
         : `Your age is within the limit for ${inside.length} of ${posts.length} posts: ${names}${inside.length > 3 ? " and more" : ""}.`,
     };
   }
-  if (checks.some((c) => c.check.verdict === "CHECK_NOTICE" || c.check.verdict === "UNKNOWN")) {
+  if (checks.some((c) => c.check.verdict === "CHECK_NOTICE" || c.check.verdict === "UNKNOWN" || c.check.verdict === "RELAXATION_UNKNOWN")) {
     return { verdict: "CHECK", note: "Your age could not be confirmed for any post from what is on record." };
   }
   return {

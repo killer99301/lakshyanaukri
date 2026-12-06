@@ -40,6 +40,11 @@ const TONE: Record<AgeVerdict, { box: string; icon: React.ReactNode; title: stri
     icon: <XCircle className="h-5 w-5 text-red-600 shrink-0" />,
     title: "You are above the upper age limit",
   },
+  RELAXATION_UNKNOWN: {
+    box: "bg-amber-50 border-amber-200 text-amber-900",
+    icon: <AlertTriangle className="h-5 w-5 text-amber-600 shrink-0" />,
+    title: "Eligibility cannot be determined automatically",
+  },
   UNKNOWN: {
     box: "bg-slate-50 border-slate-200 text-slate-700",
     icon: <HelpCircle className="h-5 w-5 text-slate-500 shrink-0" />,
@@ -67,6 +72,20 @@ export function atUpperLimitText(o: {
   return `Your completed age on ${formatDate(o.asOf)} is ${o.completedYears} years. The recruitment states ${limit}, but the exact eligible `
     + "date-of-birth range is not in the saved details. Please check the official notification’s date-of-birth conditions and any "
     + "applicable category relaxation before deciding whether you are eligible.";
+}
+
+/**
+ * The explanation for a visitor over the standard limit whose category has a relaxation printed without its number of
+ * years. No number is assumed, so whether they are eligible is left to the rules the notice points to.
+ */
+export function unknownRelaxationText(o: { max?: number; bornFrom?: string; category?: string }): string {
+  // A date-of-birth window is what the check compared with, when there is one.
+  const limit = o.bornFrom
+    ? `the earliest date of birth allowed (${formatDate(o.bornFrom)})`
+    : o.max != null ? `the standard upper age limit of ${o.max} years` : "the standard age limit";
+  return `You are past ${limit}. Category-based age relaxation may apply`
+    + (o.category ? ` (${o.category})` : "")
+    + ", but the number of years is not stated here. Please consult the applicable government rules and the official notification.";
 }
 
 const field = "h-10 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm font-semibold text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-[#EA580C]/40";
@@ -196,6 +215,11 @@ export function EligibilityChecker({ ageLimit }: { ageLimit?: AgeLimit }) {
                   ...(result.relaxation && result.effectiveMax != null ? { relaxation: { category: result.relaxation.category, effectiveMax: result.effectiveMax } } : {}),
                   ...(result.categoryMax ? { categoryMax: { category: result.categoryMax.category } } : {}),
                 })}
+              </p>
+            )}
+            {result.verdict === "RELAXATION_UNKNOWN" && (
+              <p className="text-xs font-semibold" data-relaxation-unknown>
+                {unknownRelaxationText({ max: limit?.max, bornFrom: limit?.bornFrom, category: result.unquantified?.category })}
               </p>
             )}
             {result.verdict === "TOO_OLD" && !result.relaxation && !result.categoryMax && (
