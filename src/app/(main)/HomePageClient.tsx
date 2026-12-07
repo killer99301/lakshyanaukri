@@ -206,7 +206,7 @@ export default function HomePageClient({ opportunities, lifecycleLinks, importan
               ))}
             </div>
 
-            {/* The two main ways in: jobs taking applications, and the jobs this visitor can apply for */}
+            {/* The two main ways in: jobs taking applications, and the open jobs that fit this visitor's age and qualification */}
             <div className="flex flex-wrap gap-2.5 pt-1" data-home-quick-actions>
               <Link
                 href="/jobs?status=open"
@@ -220,7 +220,7 @@ export default function HomePageClient({ opportunities, lifecycleLinks, importan
                 className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white/95 border border-[#FED7AA] text-[#C2410C] text-sm font-bold hover:bg-[#FFF7ED] focus:outline-none focus:ring-2 focus:ring-[#EA580C]/50 shadow-2xs"
               >
                 <UserCheck className="h-4 w-4" aria-hidden />
-                <span>Check my eligibility</span>
+                <span>Check age &amp; qualification</span>
               </Link>
             </div>
           </div>

@@ -22,14 +22,14 @@ export function EligibilityPromo({ className }: { className?: string }) {
           <UserCheck className="h-5 w-5" />
         </span>
         <span className="min-w-0">
-          <span className="block text-sm sm:text-base font-black leading-snug">Which jobs can I apply for?</span>
+          <span className="block text-sm sm:text-base font-black leading-snug">Which open jobs fit my age and qualification?</span>
           <span className="block text-xs text-slate-300 font-medium leading-relaxed mt-0.5">
             Enter your date of birth and qualification. We check your age against every open job’s own cut-off date.
           </span>
         </span>
       </span>
       <span className="inline-flex items-center justify-center gap-2 h-10 px-5 rounded-xl bg-[#EA580C] text-white text-sm font-extrabold shrink-0 group-hover:bg-[#C2410C] transition-colors">
-        Check my eligibility
+        Check age &amp; qualification
         <ArrowRight className="h-4 w-4 transition-transform duration-300 group-hover:translate-x-1" />
       </span>
     </Link>

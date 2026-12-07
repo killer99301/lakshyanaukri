@@ -20,7 +20,7 @@ const TOOLS: Tool[] = [
   },
   {
     title: "Age & Eligibility",
-    description: "Each job page checks your age against that job's own limits and relaxations. Or find every open job you can apply for.",
+    description: "Each job page checks your age against that job's own limits and relaxations. Or see which open jobs fit your age and qualification.",
     href: "/eligibility",
     icon: Calculator,
   },

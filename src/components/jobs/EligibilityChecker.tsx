@@ -6,6 +6,8 @@ import type { AgeLimit } from "@/types";
 import { CATEGORY_LABELS, checkAge, describeAge, limitForPost, pwbdExclusion, type AgeVerdict, type CasteCategory } from "@/lib/eligibility";
 import { NOT_OPEN_NOTE, dobProblem } from "@/lib/eligibility-finder";
 import { DobFields } from "@/components/common/DobFields";
+import { OtherRequirementsNotAssessed } from "@/components/jobs/OtherRequirementsNotAssessed";
+import { AGE_STATUS_LABEL, OVERALL_NOT_CONFIRMED, WHAT_IS_CHECKED, ageStatusOf } from "@/lib/eligibility-wording";
 import { cn, formatDate } from "@/lib/utils";
 
 // Today in the visitor's own calendar, for the date-of-birth check.
@@ -238,6 +240,9 @@ export function EligibilityChecker({ ageLimit }: { ageLimit?: AgeLimit }) {
         <div role="status" className={cn("rounded-2xl border px-4 py-3 flex items-start gap-3", tone.box)}>
           {tone.icon}
           <div className="min-w-0 space-y-1">
+            <p className="text-[11px] font-bold uppercase tracking-wider opacity-80" data-age-status={ageStatusOf(result.verdict)}>
+              Age assessment: {AGE_STATUS_LABEL[ageStatusOf(result.verdict)]}
+            </p>
             <p className="text-sm font-black">{tone.title}</p>
             {tone.ageOnly && (
               <p className="text-xs font-semibold" data-age-only>
@@ -307,9 +312,18 @@ export function EligibilityChecker({ ageLimit }: { ageLimit?: AgeLimit }) {
         </div>
       )}
 
-      <p className="text-[11px] font-medium text-slate-500">
-        This checks age only, using the limits shown above. Qualification, other relaxations and the final decision are as per the official notification.
-      </p>
+      {/* P1: an age inside the limit is never shown as a decision to apply. Beside a recorded PwBD restriction the
+          age box already says so ("age check only"); everywhere else this note does. */}
+      {result && tone && ageStatusOf(result.verdict) === "MEETS" && !tone.ageOnly && (
+        <div role="note" data-overall-not-confirmed className="rounded-2xl border border-slate-300 bg-white px-4 py-3 space-y-1">
+          <p className="text-sm font-black text-[#0F172A]">{OVERALL_NOT_CONFIRMED.title}</p>
+          <p className="text-xs font-semibold text-[#334155]">{OVERALL_NOT_CONFIRMED.ageOnly}</p>
+        </div>
+      )}
+
+      <OtherRequirementsNotAssessed
+        lead={`${WHAT_IS_CHECKED.ageChecker} It does not check your qualification; that and the final decision are as per the official notification.`}
+      />
     </div>
   );
 }
