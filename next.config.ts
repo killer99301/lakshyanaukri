@@ -32,6 +32,14 @@ const nextConfig: NextConfig = {
     return [
       { source: "/jobs/page", destination: "/jobs", permanent: true },
       { source: "/jobs/page/1", destination: "/jobs", permanent: true },
+      // Duplicate of the UPSSSC Inter Level 2026 job (record 707ed829, its organisation recorded as UPPSC). Its
+      // address was shared on Telegram on 22 Oct 2026, so it must keep working: it goes to the corrected job
+      // (record 280ffe46). Keep this entry after the duplicate is taken off the site. Query strings pass through.
+      {
+        source: "/jobs/uppsc-upsssc-inter-level-recruitment-2026",
+        destination: "/jobs/upsssc-inter-level-combined-lower-subordinate-services-2026",
+        permanent: true,
+      },
     ];
   },
 };
