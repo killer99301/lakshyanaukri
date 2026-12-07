@@ -3,8 +3,8 @@
 import React, { useState } from "react";
 import { AlertTriangle, CheckCircle2, HelpCircle, XCircle } from "lucide-react";
 import type { AgeLimit } from "@/types";
-import { CATEGORY_LABELS, checkAge, describeAge, limitForPost, type AgeVerdict, type CasteCategory } from "@/lib/eligibility";
-import { dobProblem } from "@/lib/eligibility-finder";
+import { CATEGORY_LABELS, checkAge, describeAge, limitForPost, pwbdExclusion, type AgeVerdict, type CasteCategory } from "@/lib/eligibility";
+import { NOT_OPEN_NOTE, dobProblem } from "@/lib/eligibility-finder";
 import { DobFields } from "@/components/common/DobFields";
 import { cn, formatDate } from "@/lib/utils";
 
@@ -115,6 +115,23 @@ export function unknownRelaxationText(o: {
     + ", but the number of years is not stated here. Please consult the applicable government rules and the official notification.";
 }
 
+/**
+ * How the age result is shown. Beside a recorded PwBD restriction it is labelled as the age check, and an age inside
+ * the limit is shown in amber with a line saying it is the age check only, never in green as if the visitor could
+ * apply. Red and amber results keep their colour. Without a restriction nothing changes.
+ */
+export function ageResultTone(verdict: AgeVerdict, restricted: boolean): { box: string; icon: React.ReactNode; title: string; ageOnly: boolean } {
+  const tone = TONE[verdict];
+  if (!restricted) return { ...tone, ageOnly: false };
+  const inside = verdict === "WITHIN" || verdict === "WITHIN_RELAXED";
+  return {
+    box: inside ? TONE.CHECK_NOTICE.box : tone.box,
+    icon: inside ? TONE.CHECK_NOTICE.icon : tone.icon,
+    title: `Age check: ${tone.title.charAt(0).toLowerCase()}${tone.title.slice(1)}`,
+    ageOnly: inside,
+  };
+}
+
 const field = "h-10 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm font-semibold text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-[#EA580C]/40";
 const label = "block text-[11px] font-bold uppercase tracking-wider text-[#475569] mb-1";
 
@@ -149,7 +166,11 @@ export function EligibilityChecker({ ageLimit }: { ageLimit?: AgeLimit }) {
   // An impossible date (31 February), a future one or an unlikely year is named instead of an answer.
   const problem = dob ? dobProblem(dob, todayIso()) : null;
   const result = dob && !problem && limit && answerable(limit) ? checkAge(limit, dob, category, pwbd) : null;
-  const tone = result ? TONE[result.verdict] : null;
+  // A PwBD restriction recorded on the chosen post's own rows (or the recruitment's, where ages are not set post by
+  // post). It is not part of the age result: it is shown on its own, and an age inside the limit is then not shown in
+  // green, so it never reads as "you can apply". Nothing is assumed for posts whose own rows say nothing.
+  const restriction = (posts.length === 0 || chosen) ? pwbdExclusion(ageLimit, chosen, category, pwbd) : undefined;
+  const tone = result ? ageResultTone(result.verdict, Boolean(restriction)) : null;
 
   return (
     <div className="p-5 rounded-2xl border border-[#FED7AA] bg-[#FFF7ED]/60 space-y-4" id="age-check">
@@ -200,11 +221,29 @@ export function EligibilityChecker({ ageLimit }: { ageLimit?: AgeLimit }) {
         <p role="status" className="text-xs font-semibold text-[#475569]">Choose the post you are applying for; the age limit is different for each.</p>
       )}
 
+      {restriction && (
+        <div role="status" data-pwbd-restriction className={cn("rounded-2xl border px-4 py-3 flex items-start gap-3", TONE.CHECK_NOTICE.box)}>
+          {TONE.CHECK_NOTICE.icon}
+          <div className="min-w-0 space-y-1">
+            <p className="text-sm font-black">PwBD restriction recorded for this {chosen ? "post" : "recruitment"}</p>
+            <p className="text-xs font-semibold">{NOT_OPEN_NOTE(chosen ? "post" : "recruitment")}</p>
+            <p className="text-xs font-medium">
+              As recorded: {`${restriction.category}${restriction.text ? ` — ${restriction.text}` : ""}`.replace(/[.\s]+$/, "")}.
+            </p>
+          </div>
+        </div>
+      )}
+
       {result && tone && (
         <div role="status" className={cn("rounded-2xl border px-4 py-3 flex items-start gap-3", tone.box)}>
           {tone.icon}
           <div className="min-w-0 space-y-1">
             <p className="text-sm font-black">{tone.title}</p>
+            {tone.ageOnly && (
+              <p className="text-xs font-semibold" data-age-only>
+                This is the age check only. It does not mean you can apply: see the PwBD restriction above.
+              </p>
+            )}
             {result.age && limit?.asOf && (
               <p className="text-xs font-semibold">
                 On {formatDate(limit.asOf)} you will be {describeAge(result.age)} old.

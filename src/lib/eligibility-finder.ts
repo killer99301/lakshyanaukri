@@ -20,7 +20,7 @@
 // and it only ever says a job is ruled out when the record plainly says so.
 
 import type { AgeLimit, Opportunity, Qualification } from "@/types";
-import { checkAge, limitForPost, type AgeCheck, type CasteCategory } from "@/lib/eligibility";
+import { checkAge, limitForPost, pwbdExclusion, type AgeCheck, type CasteCategory } from "@/lib/eligibility";
 
 export interface FinderInput {
   dobIso: string;
@@ -122,6 +122,10 @@ export function toFinderJob(job: Opportunity, vacancies?: number, postQualificat
 
 const INSIDE = new Set(["WITHIN", "WITHIN_RELAXED"]);
 
+/** The owner's wording for a recorded PwBD restriction (F1 fix, 7 Dec 2026). */
+export const NOT_OPEN_NOTE = (what: "post" | "recruitment") =>
+  `This ${what} is recorded as not open to persons with benchmark disabilities. Please verify the restriction against the official recruitment notification before applying.`;
+
 function ageNote(check: AgeCheck): FinderPart {
   switch (check.verdict) {
     case "WITHIN":
@@ -161,25 +165,47 @@ export function ageFor(limit: AgeLimit | undefined, input: FinderInput): FinderP
   if (!limit) return { verdict: "CHECK", note: "The age limit for this job is not on record yet." };
 
   const posts = limit.postWise ?? [];
-  if (posts.length === 0) return ageNote(checkAge(limit, input.dobIso, input.category, input.pwbd));
+  if (posts.length === 0) {
+    const part = ageNote(checkAge(limit, input.dobIso, input.category, input.pwbd));
+    // A recorded PwBD restriction is not an age rule: an age inside the limit is then no "yes", and nothing turns red.
+    if (part.verdict !== "NO" && pwbdExclusion(limit, undefined, input.category, input.pwbd)) {
+      return { verdict: "CHECK", note: `${part.note} ${NOT_OPEN_NOTE("recruitment")}` };
+    }
+    return part;
+  }
 
   // Each post by its own rules: its range, its cut-off date, its relaxations and printed maximums.
   const checks = posts.map((post) => ({
     post: post.post,
     check: checkAge(limitForPost(limit, post), input.dobIso, input.category, input.pwbd),
+    // Read from that post's own rows only: other posts of the recruitment are judged as their own rows say.
+    restricted: Boolean(pwbdExclusion(limit, post, input.category, input.pwbd)),
   }));
-  const inside = checks.filter((c) => INSIDE.has(c.check.verdict));
+  const fits = checks.filter((c) => INSIDE.has(c.check.verdict));
+  const inside = fits.filter((c) => !c.restricted);
+  const restrictedCount = checks.filter((c) => c.restricted).length;
+  const notCounted = restrictedCount
+    ? ` ${restrictedCount} ${restrictedCount === 1 ? "post is" : "posts are"} recorded as not open to persons with benchmark disabilities and not counted.`
+    : "";
   if (inside.length > 0) {
     const names = inside.slice(0, 3).map((c) => c.post).join(", ");
     return {
       verdict: "OK",
-      note: inside.length === posts.length
+      note: (inside.length === posts.length
         ? "Your age is within the limit for every post."
-        : `Your age is within the limit for ${inside.length} of ${posts.length} posts: ${names}${inside.length > 3 ? " and more" : ""}.`,
+        : `Your age is within the limit for ${inside.length} of ${posts.length} posts: ${names}${inside.length > 3 ? " and more" : ""}.`) + notCounted,
+    };
+  }
+  if (fits.length > 0) {
+    // Only posts recorded as closed to the visitor fit their age: never a "yes", and never a rejection either.
+    const names = fits.slice(0, 3).map((c) => c.post).join(", ");
+    return {
+      verdict: "CHECK",
+      note: `Your age fits only ${fits.length === 1 ? "a post" : "posts"} recorded as not open to persons with benchmark disabilities (${names}${fits.length > 3 ? " and more" : ""}). Please verify the restriction against the official recruitment notification before applying.`,
     };
   }
   if (checks.some((c) => c.check.verdict === "CHECK_NOTICE" || c.check.verdict === "UNKNOWN" || c.check.verdict === "RELAXATION_UNKNOWN")) {
-    return { verdict: "CHECK", note: "Your age could not be confirmed for any post from what is on record." };
+    return { verdict: "CHECK", note: "Your age could not be confirmed for any post from what is on record." + notCounted };
   }
   return {
     verdict: "NO",

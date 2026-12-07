@@ -243,6 +243,39 @@ export function findCategoryMax(
   return found.length === 1 ? found[0] : undefined;
 }
 
+// Words that say a group may not apply at all ("not eligible for this post"), as against "no relaxation" or "not
+// applicable", which only take a relaxation away.
+const NOT_OPEN =
+  /\b(?:not\s+(?:eligible|open)|ineligible|can\s*not\s+apply|not\s+(?:allowed|permitted)\s+to\s+apply)\b|अपात्र|पात्र\s*नहीं|आवेदन\s*नहीं\s*कर\s*सकते/i;
+// A row that names a benefit ("not eligible for additional age relaxation", "not eligible for fee concession") denies
+// that benefit, not the right to apply: it is never read as a restriction (owner's final guard, 7 Dec 2026).
+const BENEFIT = /relax|concession|exempt|reservation|\bfees?\b|benefit|छूट|शिथिलता|शुल्क|आरक्षण/i;
+
+/**
+ * A row recording that persons with benchmark disabilities may not apply ("Persons with benchmark disability: not
+ * eligible for this post"), for a visitor who ticked the disability box (owner's F1 fix, 7 Dec 2026).
+ * - It is read only from the record's own rows for what the visitor chose: the chosen post's own rows where ages are set
+ *   post by post (never the recruitment's rows, which may name only some posts), or the recruitment's rows where they
+ *   are not. Posts and recruitments whose own rows say nothing get no restriction: none is assumed for any organisation.
+ * - A row naming a caste category applies only to that category; rows of years, rows for other grounds, and rows that
+ *   deny a benefit (an age relaxation, a fee concession…) rather than the right to apply are not restrictions.
+ * It is not an age rule, so checkAge never reads it: the age result stays the age result, and is shown beside it.
+ */
+export function pwbdExclusion(
+  limit: AgeLimit | undefined,
+  post: PostAgeRange | undefined,
+  category: CasteCategory,
+  pwbd: boolean,
+): AgeRelaxation | undefined {
+  if (!pwbd || !limit) return undefined;
+  const rows = post ? post.relaxations : limit.postWise?.length ? undefined : limit.relaxation;
+  return (rows ?? []).find(
+    (r) => !hasYears(r) && DISABILITY.test(r.category) && !OTHER_GROUNDS.test(r.category)
+      && NOT_OPEN.test(`${r.category} ${r.text ?? ""}`) && !BENEFIT.test(`${r.category} ${r.text ?? ""}`)
+      && (!namesAnyCategory(r.category) || CATEGORY_PATTERNS[category].test(r.category)),
+  );
+}
+
 const sameCategory = (a: string, b: string) => a.replace(/\s+/g, " ").trim().toLowerCase() === b.replace(/\s+/g, " ").trim().toLowerCase();
 
 /**
