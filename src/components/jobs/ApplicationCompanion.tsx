@@ -15,8 +15,9 @@
 //
 // The wording always keeps AnantaMarg's own fixed line: the deadline comes first.
 
+import { useState } from "react";
 import Link from "next/link";
-import { ArrowRight, Check } from "lucide-react";
+import { ArrowRight, Check, Pause, Play } from "lucide-react";
 import type { Opportunity } from "@/types";
 import { getOpportunityApplicationStatus } from "@/lib/lifecycle";
 import { useIndiaNow } from "@/lib/india-today";
@@ -121,6 +122,7 @@ function CompanionCard({ id, theme, icon, title, pill, items, button, art }: Com
 
 export function ApplicationCompanion({ job, now: nowProp }: { job: Opportunity; now?: Date }) {
   const today = useIndiaNow();
+  const [paused, setPaused] = useState(false);
   if (getOpportunityApplicationStatus(job, nowProp ?? today) === "APPLICATIONS_CLOSED") return null;
 
   const isGov = job.type === "government";
@@ -132,10 +134,10 @@ export function ApplicationCompanion({ job, now: nowProp }: { job: Opportunity; 
     <section
       aria-labelledby="application-companion-title"
       data-application-companion
-      className="@container -mx-3 rounded-3xl border border-[#F3DDEB] bg-gradient-to-br from-[#FFF8FA] via-[#FDF6FC] to-[#FAF6FF] p-3 sm:mx-0 sm:p-4"
+      className="@container relative -mx-3 rounded-3xl border border-[#F3DDEB] bg-gradient-to-br from-[#FFF8FA] via-[#FDF6FC] to-[#FAF6FF] p-3 sm:mx-0 sm:p-4"
     >
       <div className="flex items-center gap-2.5 @sm:gap-3 @sm:px-1 @xl:gap-5 @xl:px-2">
-        <LnPendulum className="w-[52px] @lg:w-[64px] @xl:w-[72px]" />
+        <LnPendulum paused={paused} className="w-[52px] @lg:w-[64px] @xl:w-[72px]" />
         <div className="min-w-0">
           <h3 id="application-companion-title" className="text-lg font-black leading-tight tracking-tight text-[#0F172A] @sm:text-xl @xl:text-2xl">
             Your Application Companion
@@ -143,6 +145,16 @@ export function ApplicationCompanion({ job, now: nowProp }: { job: Opportunity; 
           <p className="mt-0.5 text-xs font-medium text-[#475569] @sm:text-sm @xl:text-base">Everything you need before applying</p>
         </div>
       </div>
+      {/* The pendulum never stops by itself, so this can stop it. Not needed where reduced motion already holds it still. */}
+      <button
+        type="button"
+        onClick={() => setPaused(!paused)}
+        aria-label={paused ? "Resume the pendulum animation" : "Pause the pendulum animation"}
+        title={paused ? "Resume animation" : "Pause animation"}
+        className="absolute right-1.5 top-0 grid h-6 w-6 cursor-pointer place-items-center rounded-full text-[#818DA1] transition-colors hover:text-[#475569] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#EA580C] motion-reduce:hidden sm:right-3 sm:top-3 sm:h-8 sm:w-8"
+      >
+        {paused ? <Play className="h-2.5 w-2.5 sm:h-3 sm:w-3" aria-hidden /> : <Pause className="h-2.5 w-2.5 sm:h-3 sm:w-3" aria-hidden />}
+      </button>
 
       <div className={`mt-2.5 grid gap-2.5 @lg:mt-3 @lg:gap-3.5 ${isGov ? "@lg:grid-cols-2" : ""}`}>
         {isGov && (
@@ -154,7 +166,7 @@ export function ApplicationCompanion({ job, now: nowProp }: { job: Opportunity; 
             pill={anantamarg.formMuhuratLive ? "Shubh Muhurat & Panchang" : "Panchang"}
             items={[
               ...muhurat,
-              // AnantaMarg's home page leads with today's panchang and Rahu Kaal; it has no separate page for either.
+              // Both open AnantaMarg's home page for now (see panchangUrl in config/site.ts).
               { label: "Today's Panchang", href: anantamarg.panchangUrl },
               { label: "Rahu Kaal", href: anantamarg.panchangUrl },
             ]}

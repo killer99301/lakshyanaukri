@@ -98,6 +98,7 @@ test("AT10 the Application Companion: AnantaMarg on open government notices only
   assert.deepEqual([...outside].sort(), [...new Set([anantamarg.url, anantamarg.panchangUrl, anantamarg.muhuratUrl])].sort());
   assert.match(text(open), /Your deadline comes first\. Never delay a required application/);
   assert.match(open, /aria-hidden="true" data-ln-pendulum/, "the pendulum is decoration");
+  assert.match(open, /<button[^>]+aria-label="Pause the pendulum animation"[^>]+motion-reduce:hidden/, "endless motion can be paused; no button where it is already still");
   const upcoming = { type: "government", application: { openDate: "2099-01-01", closeDate: "2099-12-31" } } as unknown as Opportunity;
   assert.match(renderToStaticMarkup(<ApplicationCompanion job={upcoming} />), /data-companion-card="anantamarg"/, "not open yet: still about to apply");
   const intern = renderToStaticMarkup(<ApplicationCompanion job={{ type: "internship", application: { openDate: "2000-01-01", closeDate: "2099-12-31" } } as unknown as Opportunity} />);
@@ -113,7 +114,7 @@ test("AT11 one shared section: the old AnantaMarg line, sidebar card and Prepari
   assert.match(page, /Similar Opportunities/);
   assert.ok(!/calcinfinity/i.test(page), "no CalcInfinity promotion in the job sidebar");
   const css = readFileSync("src/app/globals.css", "utf8");
-  assert.match(css, /animation: lnPendulum 5s ease-in-out 1;/, "a few swings, then still: never endless");
+  assert.match(css, /animation: lnPendulum 1\.8s [^;]+ infinite alternate;/, "a slow, endless swing");
   assert.match(css.slice(css.indexOf("@media (prefers-reduced-motion: reduce)")), /\.ln-pendulum-swing \{\s*animation: none/);
 });
 test("AT08 /tools lists the four areas; only built tools are links", () => {

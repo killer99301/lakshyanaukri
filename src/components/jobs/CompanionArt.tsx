@@ -3,7 +3,7 @@
 // Drawings for the Application Companion section (ApplicationCompanion.tsx). All decorative: hidden from screen
 // readers and never clickable. Plain SVG and CSS, no image files and no animation library.
 
-import React, { useEffect, useRef, useState } from "react";
+import React from "react";
 
 interface ArtProps {
   className?: string;
@@ -14,24 +14,12 @@ const CHAIN_LINKS = [0, 1, 2, 3, 4, 5];
 /**
  * The LN medallion on its chain, hanging from a small metal bar. The bar stays still; the chain and medallion are one
  * separate <svg>, turned by CSS alone (.ln-pendulum-swing in globals.css), so the browser can move it without
- * redrawing the page. It swings three times, dying away, when it first comes into view (the section is far down the page,
- * so a swing at page load would never be seen), then hangs still. The box is wide enough for the whole swing, so it never reaches the heading or the cards.
+ * redrawing the page. It swings without end; the section's pause button holds it (`paused`), and a visitor who asks for
+ * reduced motion sees it hang still. The box is wide enough for the whole swing, so it never reaches the heading or the cards.
  */
-export function LnPendulum({ className = "" }: ArtProps) {
-  const box = useRef<HTMLDivElement>(null);
-  const [seen, setSeen] = useState(false);
-  useEffect(() => {
-    if (!box.current) return;
-    const observer = new IntersectionObserver(([entry]) => {
-      if (!entry.isIntersecting) return;
-      setSeen(true);
-      observer.disconnect();
-    }, { threshold: 0.9 });
-    observer.observe(box.current);
-    return () => observer.disconnect();
-  }, []);
+export function LnPendulum({ className = "", paused = false }: ArtProps & { paused?: boolean }) {
   return (
-    <div ref={box} aria-hidden="true" data-ln-pendulum className={`relative aspect-[92/120] shrink-0 pointer-events-none select-none ${className}`}>
+    <div aria-hidden="true" data-ln-pendulum className={`relative aspect-[92/120] shrink-0 pointer-events-none select-none ${className}`}>
       <svg viewBox="0 0 92 14" className="absolute inset-x-0 top-0 w-full" focusable="false">
         <defs>
           <linearGradient id="lnBar" x1="0" y1="0" x2="0" y2="1">
@@ -53,7 +41,7 @@ export function LnPendulum({ className = "" }: ArtProps) {
       </svg>
 
       {/* Hangs from the middle knob: the top centre of this drawing is the point it swings about. */}
-      <svg viewBox="0 0 64 112" className={`ln-pendulum absolute left-[15.2%] top-[5.6%] w-[69.6%] ${seen ? "ln-pendulum-swing" : ""}`} focusable="false">
+      <svg viewBox="0 0 64 112" className="ln-pendulum-swing absolute left-[15.2%] top-[5.6%] w-[69.6%]" style={{ animationPlayState: paused ? "paused" : "running" }} focusable="false">
         <defs>
           <linearGradient id="lnRim" x1="0.15" y1="0" x2="0.85" y2="1">
             <stop offset="0" stopColor="#FFE9C7" />
