@@ -2,19 +2,15 @@ import React from "react";
 import { notFound } from "next/navigation";
 import Link from "next/link";
 import {
-  ChevronRight,
   Sparkles,
-  Calculator,
 } from "lucide-react";
 import { getBySlug, getAllSlugs, getRelated } from "@/lib/repository";
 import { siteConfig } from "@/config/site";
-import { formatDate } from "@/lib/utils";
 import { JobDetailHeader } from "@/components/jobs/JobDetailHeader";
 import { JobSectionTabs } from "@/components/jobs/JobSectionTabs";
 import { JobDetailSections } from "@/components/jobs/JobDetailSections";
 import { OfficialNotificationCard } from "@/components/jobs/OfficialNotificationCard";
 import { JobDownloads } from "@/components/lifecycle/LifecycleLinkList";
-import { MuhuratCard } from "@/components/jobs/MuhuratCard";
 import { PageReveal } from "@/components/common/motion/PageReveal";
 import { AmbientBackground } from "@/components/common/motion/AmbientBackground";
 
@@ -119,9 +115,6 @@ export default async function JobDetailPage({ params }: JobDetailPageProps) {
   // SEO-1: related published jobs (same organisation, category or state), as plain links search engines follow.
   const relatedJobs = await getRelated(job, 4);
 
-  // The cutoff date is shown only when the record states one; never a stand-in.
-  const asOfDate = job.type === "government" ? job.ageLimit?.asOf : undefined;
-
   return (
     <div className="min-h-screen bg-[#F8FAFC] pb-16 pt-4 relative">
       {/* JSON-LD Structured Data */}
@@ -157,7 +150,7 @@ export default async function JobDetailPage({ params }: JobDetailPageProps) {
 
           {/* Right Sidebar - Ecosystem Cards & Related Jobs */}
           <aside className="lg:col-span-4 space-y-6 lg:sticky lg:top-24">
-            {/* Ecosystem Card 1: LakshyaGyan exam prep (not live yet, so no link) */}
+            {/* LakshyaGyan exam prep (not live yet, so no link) */}
             <div className="bg-gradient-to-br from-orange-500 via-orange-600 to-amber-600 text-white rounded-3xl p-5 shadow-lg relative overflow-hidden group">
               <div className="absolute -right-4 -bottom-4 h-24 w-24 rounded-full bg-white/10 blur-lg" />
               <div className="space-y-3 relative z-10">
@@ -175,36 +168,6 @@ export default async function JobDetailPage({ params }: JobDetailPageProps) {
                 </span>
               </div>
             </div>
-
-            {/* Ecosystem Card 2: CalcInfinity Age & Eligibility Calculator */}
-            <div className="bg-white border border-[#E2E8F0] rounded-3xl p-5 shadow-xs space-y-3">
-              <div className="flex items-center gap-2.5 text-[#0F172A]">
-                <div className="p-2 rounded-xl bg-blue-50 text-blue-600">
-                  <Calculator className="h-4 w-4" />
-                </div>
-                <div>
-                  <h4 className="text-sm font-black text-[#0F172A]">CalcInfinity Age Calculator</h4>
-                  <p className="text-[11px] text-[#475569] font-medium">Verify cut-off eligibility</p>
-                </div>
-              </div>
-              <p className="text-xs text-[#475569] leading-relaxed">
-                {asOfDate
-                  ? `Check your exact age as of the cutoff date (${formatDate(asOfDate)}), with category relaxations.`
-                  : "Check your exact age against the cutoff date in the notification, with category relaxations."}
-              </p>
-              <a
-                href={(job.type === "government" ? job.ecosystem?.calcInfinityAge : undefined) || "https://calcinfinity.com/age-calculator"}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center justify-between w-full px-4 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold text-[#0F172A] hover:border-[#FED7AA] hover:bg-[#FFF7ED] hover:text-[#EA580C] transition-colors cursor-pointer"
-              >
-                <span>Calculate Exact Age ↗</span>
-                <ChevronRight className="h-3.5 w-3.5" />
-              </a>
-            </div>
-
-            {/* Ecosystem Card 3: AnantaMarg muhurat — only on notices still open for application */}
-            <MuhuratCard job={job} />
 
             {/* Related Jobs Box */}
             {relatedJobs.length > 0 && (

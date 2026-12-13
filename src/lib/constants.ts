@@ -46,7 +46,7 @@ export const MAIN_NAV_ITEMS: NavItem[] = [
     href: "/companies",
   },
   {
-    // LakshyaNaukri's own tools for application forms; CalcInfinity stays linked in the footer and on job pages.
+    // LakshyaNaukri's own tools for application forms; CalcInfinity stays linked on the home page and in the footer.
     title: "Application Tools",
     href: "/tools",
   },

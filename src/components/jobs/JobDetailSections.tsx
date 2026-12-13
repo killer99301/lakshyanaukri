@@ -26,8 +26,7 @@ import { vacancyCategoryTable } from "@/lib/vacancy-categories";
 import { VacancyTableSection } from "@/components/jobs/VacancyTableSection";
 import { ScrollTable } from "@/components/ui/ScrollTable";
 import { durableWords } from "@/lib/cms/importer/link-later";
-import { MuhuratPrompt } from "@/components/jobs/MuhuratCard";
-import { PrepareToApply } from "@/components/tools/PrepareToApply";
+import { ApplicationCompanion } from "@/components/jobs/ApplicationCompanion";
 import { feeCategoriesNote } from "@/lib/fee-labels";
 import { RecruitmentTimeline } from "@/components/jobs/RecruitmentTimeline";
 import { ExamPatternSection, SyllabusSection } from "@/components/jobs/ExamPatternSyllabus";
@@ -495,7 +494,7 @@ export const JobDetailSections: React.FC<JobDetailSectionsProps> = ({ job, now: 
       </section>
 
       {/* 5. Eligibility & Age Limit Section */}
-      <section id="eligibility" className="bg-white border border-[#E2E8F0] rounded-3xl p-6 sm:p-7 shadow-xs space-y-4">
+      <section id="eligibility" className="scroll-mt-32 bg-white border border-[#E2E8F0] rounded-3xl p-6 sm:p-7 shadow-xs space-y-4">
         <div className="flex items-center gap-2.5 pb-3 border-b border-slate-100">
           <div className="p-2 rounded-xl bg-emerald-50 text-emerald-600">
             <GraduationCap className="h-5 w-5" />
@@ -782,8 +781,7 @@ export const JobDetailSections: React.FC<JobDetailSectionsProps> = ({ job, now: 
           </p>
         )}
 
-        <MuhuratPrompt job={job} />
-        <PrepareToApply job={job} />
+        <ApplicationCompanion job={job} now={now} />
       </section>
 
       {/* 9. About Organization Section */}

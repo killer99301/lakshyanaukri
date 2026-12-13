@@ -241,6 +241,28 @@ body {
   transform: translateY(0) scale(1);
 }
 
+/* The LN pendulum in a job page's Application Companion (components/jobs/CompanionArt.tsx): three slow, dying swings
+   about the top of its chain, once, then still. Five seconds in all, so nothing needs a pause button (WCAG 2.2.2).
+   Only `transform` moves, so it costs no layout or repaint. */
+@keyframes lnPendulum {
+  0% { transform: rotate(0deg); }
+  9% { transform: rotate(5deg); }
+  26% { transform: rotate(-4.2deg); }
+  43% { transform: rotate(3deg); }
+  60% { transform: rotate(-1.9deg); }
+  77% { transform: rotate(0.9deg); }
+  91% { transform: rotate(-0.3deg); }
+  100% { transform: rotate(0deg); }
+}
+
+.ln-pendulum {
+  transform-origin: 50% 0;
+}
+
+.ln-pendulum-swing {
+  animation: lnPendulum 5s ease-in-out 1;
+}
+
 /* Accessibility: Respect Reduced Motion Preferences */
 @media (prefers-reduced-motion: reduce) {
   .animate-ticker,
@@ -249,7 +271,8 @@ body {
   .idle-float-1,
   .idle-float-2,
   .idle-float-3,
-  .flowing-border {
+  .flowing-border,
+  .ln-pendulum-swing {
     animation: none !important;
   }
   .shimmer-hover::after {

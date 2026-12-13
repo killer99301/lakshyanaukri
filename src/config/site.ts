@@ -48,7 +48,7 @@ export const siteConfig = {
       description: "Auspicious timings & Muhurat for application submission & key milestones",
       url: "https://anantamarg.com",
       // Offered to someone about to fill a form, ONLY on exam and job notices
-      // still open for application (components/jobs/MuhuratCard.tsx) — not on
+      // still open for application (components/jobs/ApplicationCompanion.tsx) — not on
       // the home page, footer or listings, which link to `url`.
       // "Today's panchang & Rahu Kaal" opens AnantaMarg's home page, which
       // leads with today's panchang (the owner's choice, 2026-10-06).

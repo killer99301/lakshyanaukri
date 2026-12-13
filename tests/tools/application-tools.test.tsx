@@ -8,7 +8,8 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { suite, test, assert } from "../intelligence/suite";
 import { readRequirement, toPx, targetPixels, requirementProblem, placement, chooseQuality, kbOf } from "@/lib/tools/photo-resize";
-import { PrepareToApply } from "@/components/tools/PrepareToApply";
+import { ApplicationCompanion } from "@/components/jobs/ApplicationCompanion";
+import { siteConfig } from "@/config/site";
 import { PhotoSignatureTool } from "@/components/tools/PhotoSignatureTool";
 import ToolsPage from "@/app/(main)/tools/page";
 import { MAIN_NAV_ITEMS } from "@/lib/constants";
@@ -82,13 +83,38 @@ test("AT06 no exam's sizes are built in, nothing is uploaded, no background remo
 suite("Job pages, /tools and the menu");
 const job = (closeDate: string) => ({ type: "government", application: { openDate: "2000-01-01", closeDate } } as unknown as Opportunity);
 test("AT07 an open job shows the shortcuts; a closed one does not", () => {
-  const open = renderToStaticMarkup(<PrepareToApply job={job("2099-12-31")} />);
-  assert.match(open, /data-prepare-to-apply/);
+  const open = renderToStaticMarkup(<ApplicationCompanion job={job("2099-12-31")} />);
+  assert.match(open, /data-companion-card="tools"/);
   assert.match(open, /href="\/tools\/photo-signature\?mode=photo"/);
   assert.match(open, /href="\/tools\/photo-signature\?mode=signature"/);
   assert.match(open, /href="#eligibility"/, "the job's own age checker");
   assert.ok(!/\/tools\/pdf/.test(open), "no link to a tool not built yet");
-  assert.equal(renderToStaticMarkup(<PrepareToApply job={job("2000-06-30")} />), "");
+  assert.equal(renderToStaticMarkup(<ApplicationCompanion job={job("2000-06-30")} />), "");
+});
+test("AT10 the Application Companion: AnantaMarg on open government notices only, its existing pages only, deadline first", () => {
+  const open = renderToStaticMarkup(<ApplicationCompanion job={job("2099-12-31")} />);
+  const { anantamarg } = siteConfig.ecosystem;
+  const outside = new Set([...open.matchAll(/href="(https?:[^"]+)"/g)].map((m) => m[1]));
+  assert.deepEqual([...outside].sort(), [...new Set([anantamarg.url, anantamarg.panchangUrl, anantamarg.muhuratUrl])].sort());
+  assert.match(text(open), /Your deadline comes first\. Never delay a required application/);
+  assert.match(open, /aria-hidden="true" data-ln-pendulum/, "the pendulum is decoration");
+  const upcoming = { type: "government", application: { openDate: "2099-01-01", closeDate: "2099-12-31" } } as unknown as Opportunity;
+  assert.match(renderToStaticMarkup(<ApplicationCompanion job={upcoming} />), /data-companion-card="anantamarg"/, "not open yet: still about to apply");
+  const intern = renderToStaticMarkup(<ApplicationCompanion job={{ type: "internship", application: { openDate: "2000-01-01", closeDate: "2099-12-31" } } as unknown as Opportunity} />);
+  assert.match(intern, /data-companion-card="tools"/);
+  assert.ok(!/anantamarg|#eligibility/i.test(intern), "no muhurat or government age check on an internship");
+});
+test("AT11 one shared section: the old AnantaMarg line, sidebar card and Preparing to apply box are gone", () => {
+  const page = readFileSync("src/app/(main)/jobs/[slug]/page.tsx", "utf8");
+  const sections = readFileSync("src/components/jobs/JobDetailSections.tsx", "utf8");
+  assert.equal((sections.match(/<ApplicationCompanion /g) ?? []).length, 1);
+  assert.ok(!/Muhurat|PrepareToApply|ApplicationCompanion/.test(page));
+  assert.ok(!/MuhuratPrompt|PrepareToApply/.test(sections));
+  assert.match(page, /Similar Opportunities/);
+  assert.ok(!/calcinfinity/i.test(page), "no CalcInfinity promotion in the job sidebar");
+  const css = readFileSync("src/app/globals.css", "utf8");
+  assert.match(css, /animation: lnPendulum 5s ease-in-out 1;/, "a few swings, then still: never endless");
+  assert.match(css.slice(css.indexOf("@media (prefers-reduced-motion: reduce)")), /\.ln-pendulum-swing \{\s*animation: none/);
 });
 test("AT08 /tools lists the four areas; only built tools are links", () => {
   const html = renderToStaticMarkup(<ToolsPage />);

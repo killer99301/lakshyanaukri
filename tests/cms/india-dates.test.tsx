@@ -165,7 +165,7 @@ test("ID12 no component works out 'today' from the machine's clock or calendar a
   const files = ["src/components/jobs/JobCard.tsx", "src/components/jobs/MarketplaceJobCard.tsx", "src/components/jobs/JobDetailHeader.tsx",
     "src/components/jobs/JobDetailSections.tsx", "src/components/jobs/JobFiltersSidebar.tsx", "src/components/jobs/RecruitmentTimeline.tsx",
     "src/components/common/Ticker.tsx", "src/components/discovery/CareerOrbitCenterpiece.tsx", "src/components/organizations/PopularOrganizationsBento.tsx",
-    "src/components/jobs/MuhuratCard.tsx", "src/components/tools/PrepareToApply.tsx", "src/app/(main)/HomePageClient.tsx",
+    "src/components/jobs/ApplicationCompanion.tsx", "src/app/(main)/HomePageClient.tsx",
     "src/app/(main)/jobs/JobsPageClient.tsx", "src/app/(main)/eligibility/EligibilityFinderClient.tsx",
     "src/components/exams/UpcomingExamCard.tsx", "src/components/exams/UpcomingExamsTimeline.tsx"];
   for (const f of files) {
