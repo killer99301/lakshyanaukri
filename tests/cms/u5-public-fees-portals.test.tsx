@@ -121,6 +121,10 @@ test("P06 one portal without an audience: the page is exactly as before (no list
   assert.ok(!h.includes("data-apply-portals") && h.includes('data-apply-kind="apply"'));
 });
 
+test("P08 a job without several portals prints no stray 0 beside its buttons", () => {
+  for (const links of [[NATS], []]) assert.ok(!/>0</.test(renderToStaticMarkup(<JobDetailHeader job={page(record({ links }))} now={NOW} />)));
+});
+
 test("P07 an aggregator page is never an Apply portal, and the publication review still says so", () => {
   const r = record({ links: [NATS, ITI, link("APPLY_ONLINE", "https://www.sarkariresult.com/x", "Aggregator")] });
   assert.equal(page(r).applyPortals?.length, 2);

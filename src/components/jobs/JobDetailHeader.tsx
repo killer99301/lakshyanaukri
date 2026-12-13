@@ -235,7 +235,7 @@ export const JobDetailHeader: React.FC<JobDetailHeaderProps> = ({
                   )}
 
                   {/* U5: several Apply portals: the button leads to the list on this page, where each says who it is for. */}
-                  {portals && (
+                  {portals > 0 && (
                     <a
                       href="#apply-portals"
                       data-apply-kind="portals"
