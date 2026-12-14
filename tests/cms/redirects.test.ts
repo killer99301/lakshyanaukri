@@ -29,5 +29,20 @@ test("RD02 the job-list redirects stay; no redirect starts from a destination (n
   assert.equal(find("/jobs/page/1")?.destination, "/jobs");
   const sources = new Set(all.map((r) => r.source));
   for (const r of all) assert.equal(sources.has(r.destination), false, `${r.destination} is also a source`);
-  assert.equal(all.length, 3);
+  assert.equal(all.length, 6);
+});
+
+test("RD03 the three shared addresses that named UPSC go permanently to the correct jobs, matching those addresses only", async () => {
+  const all = await nextConfig.redirects!();
+  for (const [from, to] of [
+    ["/jobs/upsc-appsc-group-1-notification-2026", "/jobs/appsc-group-1-recruitment-2026"],
+    ["/jobs/upsc-irel-tradesman-trainee-recruitment-2026", "/jobs/irel-tradesman-trainee-recruitment-2026"],
+    ["/jobs/upsc-exim-bank-business-development-officer-recruitment-2026", "/jobs/exim-bank-business-development-officer-recruitment-2026"],
+  ]) {
+    const hits = all.filter((r) => r.source === from);
+    assert.equal(hits.length, 1, from);
+    assert.equal(hits[0].destination, to);
+    assert.equal((hits[0] as { permanent?: boolean }).permanent, true);
+    assert.equal(/[:*+?(){}]/.test(from), false);
+  }
 });

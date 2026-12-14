@@ -40,6 +40,24 @@ const nextConfig: NextConfig = {
         destination: "/jobs/upsssc-inter-level-combined-lower-subordinate-services-2026",
         permanent: true,
       },
+      // Three job pages that named UPSC as the recruiter. Their addresses were shared on Telegram on 22 Oct 2026, so they
+      // go to the correct jobs: APPSC (record b4c11bb2, was b47baeb4), IREL (91c8f2dd, was aeaf4647) and EXIM Bank
+      // (7133956a, duplicate 8e83e8ee). Keep these entries after the old pages are taken off the site.
+      {
+        source: "/jobs/upsc-appsc-group-1-notification-2026",
+        destination: "/jobs/appsc-group-1-recruitment-2026",
+        permanent: true,
+      },
+      {
+        source: "/jobs/upsc-irel-tradesman-trainee-recruitment-2026",
+        destination: "/jobs/irel-tradesman-trainee-recruitment-2026",
+        permanent: true,
+      },
+      {
+        source: "/jobs/upsc-exim-bank-business-development-officer-recruitment-2026",
+        destination: "/jobs/exim-bank-business-development-officer-recruitment-2026",
+        permanent: true,
+      },
     ];
   },
 };
