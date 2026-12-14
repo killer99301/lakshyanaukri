@@ -9,7 +9,6 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { suite, test, assert } from "../intelligence/suite";
 import { readRequirement, toPx, targetPixels, requirementProblem, placement, chooseQuality, kbOf } from "@/lib/tools/photo-resize";
 import { ApplicationCompanion } from "@/components/jobs/ApplicationCompanion";
-import { siteConfig } from "@/config/site";
 import { PhotoSignatureTool } from "@/components/tools/PhotoSignatureTool";
 import ToolsPage from "@/app/(main)/tools/page";
 import { MAIN_NAV_ITEMS } from "@/lib/constants";
@@ -93,9 +92,13 @@ test("AT07 an open job shows the shortcuts; a closed one does not", () => {
 });
 test("AT10 the Application Companion: AnantaMarg on open government notices only, its existing pages only, deadline first", () => {
   const open = renderToStaticMarkup(<ApplicationCompanion job={job("2099-12-31")} />);
-  const { anantamarg } = siteConfig.ecosystem;
-  const outside = new Set([...open.matchAll(/href="(https?:[^"]+)"/g)].map((m) => m[1]));
-  assert.deepEqual([...outside].sort(), [...new Set([anantamarg.url, anantamarg.panchangUrl, anantamarg.muhuratUrl])].sort());
+  const outside = [...open.matchAll(/<a[^>]*href="(https?:[^"]+)"[^>]*>(.*?)<\/a>/g)].map((m) => [text(m[2]).replace(/\s*\(opens in a new tab\)/, "").trim(), m[1]]);
+  assert.deepEqual(outside, [
+    ["Auspicious timings (Shubh Muhurat)", "https://anantamarg.com/muhurat"],
+    ["Today's Panchang", "https://anantamarg.com/panchang"],
+    ["Rahu Kaal", "https://anantamarg.com/panchang/rahukaal"],
+    ["Explore AnantaMarg", "https://anantamarg.com"],
+  ], "each item opens its own page");
   assert.match(text(open), /Your deadline comes first\. Never delay a required application/);
   assert.match(open, /aria-hidden="true" data-ln-pendulum/, "the pendulum is decoration");
   assert.match(open, /<button[^>]+aria-label="Pause the pendulum animation"[^>]+motion-reduce:hidden/, "endless motion can be paused; no button where it is already still");

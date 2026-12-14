@@ -166,9 +166,8 @@ export function ApplicationCompanion({ job, now: nowProp }: { job: Opportunity; 
             pill={anantamarg.formMuhuratLive ? "Shubh Muhurat & Panchang" : "Panchang"}
             items={[
               ...muhurat,
-              // Both open AnantaMarg's home page for now (see panchangUrl in config/site.ts).
               { label: "Today's Panchang", href: anantamarg.panchangUrl },
-              { label: "Rahu Kaal", href: anantamarg.panchangUrl },
+              { label: "Rahu Kaal", href: anantamarg.rahuKaalUrl },
             ]}
             button={{ label: "Explore AnantaMarg", href: anantamarg.url }}
             art={<TempleArt className="pointer-events-none absolute -right-2 bottom-0 -z-10 hidden w-20 @[15.5rem]:block @lg:bottom-14 @lg:w-24 @xl:bottom-0 @xl:w-28 @2xl:w-36" />}
