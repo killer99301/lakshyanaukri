@@ -125,6 +125,14 @@ test("P08 a job without several portals prints no stray 0 beside its buttons", (
   for (const links of [[NATS], []]) assert.ok(!/>0</.test(renderToStaticMarkup(<JobDetailHeader job={page(record({ links }))} now={NOW} />)));
 });
 
+test("P09 on a phone the header buttons may wrap, the Apply label stays on one line and the notice button keeps its words", () => {
+  const h = renderToStaticMarkup(<JobDetailHeader job={page(record({ links: [NATS, link("OFFICIAL_NOTIFICATION", "https://example.org/notice.pdf", "Official Notification")] }))} now={NOW} />);
+  assert.match(h, /<div data-header-actions="true" class="flex flex-wrap sm:flex-nowrap /);
+  assert.match(h, /data-apply-kind="apply"[^>]*><span class="whitespace-nowrap">/);
+  assert.match(h, /class="flex flex-wrap lg:flex-nowrap lg:flex-col [^"]*"><div data-header-actions/, "Save and Share can drop below the buttons");
+  assert.ok(h.includes("<span>PDF Advt</span>"));
+});
+
 test("P07 an aggregator page is never an Apply portal, and the publication review still says so", () => {
   const r = record({ links: [NATS, ITI, link("APPLY_ONLINE", "https://www.sarkariresult.com/x", "Aggregator")] });
   assert.equal(page(r).applyPortals?.length, 2);

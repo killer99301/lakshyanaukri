@@ -172,9 +172,9 @@ export const JobDetailHeader: React.FC<JobDetailHeaderProps> = ({
           </div>
 
           {/* Right Action Block */}
-          <div className="flex flex-wrap sm:flex-nowrap lg:flex-col items-stretch lg:items-end gap-3 shrink-0 pt-3 lg:pt-0 border-t lg:border-t-0 border-slate-100">
-            {/* Primary Action Buttons */}
-            <div className="flex items-center gap-2.5 w-full sm:w-auto">
+          <div className="flex flex-wrap lg:flex-nowrap lg:flex-col items-stretch lg:items-end gap-3 shrink-0 pt-3 lg:pt-0 border-t lg:border-t-0 border-slate-100">
+            {/* Primary Action Buttons: on a phone they wrap, so Apply takes its own line instead of running off the card. Save and Share drop below them when there is no room, instead of covering Apply */}
+            <div data-header-actions className="flex flex-wrap sm:flex-nowrap items-center gap-2.5 w-full sm:w-auto">
               {isClosed ? (
                 <>
                   <button
@@ -207,7 +207,7 @@ export const JobDetailHeader: React.FC<JobDetailHeaderProps> = ({
                       title={notice.label}
                     >
                       <FileText className="h-4 w-4 text-orange-400" />
-                      <span className="hidden sm:inline">PDF Advt</span>
+                      <span>PDF Advt</span>
                     </a>
                   )}
                   {job.type === "government" && !job.links.notification && (
@@ -254,7 +254,7 @@ export const JobDetailHeader: React.FC<JobDetailHeaderProps> = ({
                       data-apply-kind={applyHref === job.links.apply ? "apply" : "website"}
                       className="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-6 py-3 rounded-2xl bg-gradient-to-r from-[#EA580C] to-[#F95738] text-white font-extrabold text-sm shadow-md shadow-orange-500/20 hover:opacity-95 hover:scale-[1.01] active:scale-[0.99] transition-all cursor-pointer"
                     >
-                      <span>{applyHref === job.links.apply ? apply.label : site.label}</span>
+                      <span className="whitespace-nowrap">{applyHref === job.links.apply ? apply.label : site.label}</span>
                       <ExternalLink className="h-4 w-4" />
                     </a>
                   )}
