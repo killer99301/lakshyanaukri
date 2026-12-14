@@ -31,7 +31,7 @@ import { ImportantUpdateBlock } from "@/components/jobs/ImportantUpdateBlock";
 import { pickImportantUpdate } from "@/lib/important-update";
 import { ApplyLinkLaterNotice } from "@/components/jobs/ApplyLinkLaterNotice";
 import { NO_NOTICE_ADVICE, publicLinkWords } from "@/lib/public-link-labels";
-import { getDeadlineUrgency, formatDeadlineDate } from "@/lib/urgency";
+import { getDeadlineUrgency, formatDeadlineDate, NO_DEADLINE_TEXT } from "@/lib/urgency";
 import { useIndiaNow } from "@/lib/india-today";
 
 interface JobDetailHeaderProps {
@@ -65,7 +65,7 @@ export const JobDetailHeader: React.FC<JobDetailHeaderProps> = ({
   const portals = job.type === "government" && job.applyPortals && job.applyPortals.length > 1 ? job.applyPortals.length : 0;
   const important = pickImportantUpdate(job, now);
 
-  const deadlineFormatted = formatDeadlineDate(closeDate);
+  const deadlineFormatted = formatDeadlineDate(closeDate) || NO_DEADLINE_TEXT;
 
   const govTypeDisplay =
     job.type === "government"
@@ -307,12 +307,14 @@ export const JobDetailHeader: React.FC<JobDetailHeaderProps> = ({
               <p className="text-[11px] font-bold uppercase tracking-wider text-[#475569]">Apply Deadline</p>
               <p className="text-sm sm:text-base font-extrabold text-[#0F172A] mt-0.5">{deadlineFormatted}</p>
             </div>
-            <div className="flex items-center justify-start pt-1">
-              <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold border ${urgency.badgeClass}`}>
-                {!urgency.isClosed && <span className="h-1.5 w-1.5 rounded-full bg-current opacity-70" />}
-                <span>{urgency.label}</span>
-              </span>
-            </div>
+            {urgency.tier !== "unknown" && (
+              <div className="flex items-center justify-start pt-1">
+                <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold border ${urgency.badgeClass}`}>
+                  {!urgency.isClosed && <span className="h-1.5 w-1.5 rounded-full bg-current opacity-70" />}
+                  <span>{urgency.label}</span>
+                </span>
+              </div>
+            )}
           </div>
 
           <div className="p-3 rounded-xl bg-slate-50 border border-slate-100 flex flex-col justify-between">

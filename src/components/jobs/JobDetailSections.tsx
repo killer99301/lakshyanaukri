@@ -22,6 +22,7 @@ import { NewBadge } from "@/components/common/NewBadge";
 import { resolveDocumentAccess } from "@/lib/documents";
 import { formatDate } from "@/lib/utils";
 import { readOpeningDate } from "@/lib/opening-date";
+import { formatDeadlineDate, NO_DEADLINE_TEXT } from "@/lib/urgency";
 import { stageGroups } from "@/lib/exam-stage-kind";
 import { vacancyCategoryTable } from "@/lib/vacancy-categories";
 import { VacancyTableSection } from "@/components/jobs/VacancyTableSection";
@@ -34,7 +35,7 @@ import { ExamPatternSection, SyllabusSection } from "@/components/jobs/ExamPatte
 import { EligibilityChecker } from "@/components/jobs/EligibilityChecker";
 import { EXPERIENCE_PREFIX } from "@/lib/eligibility-lines";
 import { ApplyPortals, FeeTableView, type PortalState } from "@/components/jobs/FeesAndPortals";
-import { getOpportunityApplicationStatus } from "@/lib/lifecycle";
+import { getOpportunityApplicationStatus, getOpportunityCloseDate } from "@/lib/lifecycle";
 import { useIndiaNow } from "@/lib/india-today";
 
 interface JobDetailSectionsProps {
@@ -298,13 +299,13 @@ export const JobDetailSections: React.FC<JobDetailSectionsProps> = ({ job, now: 
               <tr className="bg-[#FFF7ED] text-[#EA580C]">
                 <td className="py-3.5 px-4 font-extrabold">Application Closing Date</td>
                 <td className="py-3.5 px-4 text-right font-extrabold">
-                  {isGov && job.application.extendedCloseDate ? (
+                  {isGov && formatDeadlineDate(job.application.extendedCloseDate ?? "") ? (
                     <span>
-                      {formatDate(job.application.extendedCloseDate)}{" "}
+                      {formatDeadlineDate(job.application.extendedCloseDate ?? "")}{" "}
                       <span className="text-[10px] underline font-bold">(Extended)</span>
                     </span>
                   ) : (
-                    formatDate(job.application.closeDate)
+                    formatDeadlineDate(getOpportunityCloseDate(job)) || NO_DEADLINE_TEXT
                   )}
                 </td>
               </tr>

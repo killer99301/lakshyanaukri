@@ -6,22 +6,25 @@
 // ═══════════════════════════════════════════════════════════
 
 import type { UrgencyInfo } from "@/types";
-import { formatDate } from "@/lib/utils";
+import { readOpeningDate } from "@/lib/opening-date";
+
+/** Said instead of a deadline when none is recorded or the saved one cannot be read: the notice may well give one. */
+export const NO_DEADLINE_TEXT = "Check official notice";
 
 /**
  * Convert days remaining into urgency tier, display label, and Tailwind classes.
- * @param daysRemaining — raw number from getDaysRemaining() (can be negative)
+ * @param daysRemaining — raw number from getDaysRemaining() (can be negative; NaN when the date is missing or unreadable)
  * @param isDeadlineKnown — false if no deadline date exists
  */
 export function getDeadlineUrgency(
   daysRemaining: number,
   isDeadlineKnown: boolean = true
 ): UrgencyInfo {
-  if (!isDeadlineKnown) {
+  if (!isDeadlineKnown || !Number.isFinite(daysRemaining)) {
     return {
       tier: "unknown",
       daysRemaining: 0,
-      label: "Deadline not announced",
+      label: NO_DEADLINE_TEXT,
       badgeClass: "bg-slate-100 text-slate-600 border-slate-200 font-semibold",
       textClass: "text-slate-500",
       isClosed: false,
@@ -94,8 +97,9 @@ export function getDeadlineUrgency(
 }
 
 /**
- * Format a deadline date for display.
+ * Format a deadline date for display; "" when it is missing or cannot be read (31 Feb), so no false date is printed.
  */
 export function formatDeadlineDate(dateIso: string): string {
-  return formatDate(dateIso);
+  const read = readOpeningDate(dateIso);
+  return read.state === "shown" ? read.text : "";
 }
