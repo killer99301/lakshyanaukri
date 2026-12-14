@@ -161,11 +161,12 @@ test("AT11 one shared section: the old AnantaMarg line, sidebar card and Prepari
   assert.match(css, /animation: lnPendulum 1\.8s [^;]+ infinite alternate;/, "a slow, endless swing");
   assert.match(css.slice(css.indexOf("@media (prefers-reduced-motion: reduce)")), /\.ln-pendulum-swing \{\s*animation: none/);
 });
-test("AT08 /tools lists the four areas; only built tools are links", () => {
+test("AT08 /tools lists every tool; only built tools are links", () => {
   const html = renderToStaticMarkup(<ToolsPage />);
-  for (const t of ["Photo &amp; Signature", "PDF Utilities", "Document Checker", "Age &amp; Eligibility"]) assert.ok(html.includes(t), t);
+  for (const t of ["Photo &amp; Signature", "JPG to PDF", "Merge PDF", "Reduce PDF Size", "More PDF tools", "Document Checker", "Age &amp; Eligibility"]) assert.ok(html.includes(t), t);
   assert.match(html, /href="\/tools\/photo-signature"/);
   assert.match(html, /href="\/eligibility"/);
+  for (const h of ["jpg-to-pdf", "merge-pdf", "reduce-pdf"]) assert.ok(html.includes(`href="/tools/${h}"`), h);
   assert.equal((html.match(/Coming soon/g) ?? []).length, 2);
 });
 test("AT09 the menu's Application Tools item is /tools on this site", () => {

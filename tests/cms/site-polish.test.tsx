@@ -87,8 +87,8 @@ test("SP07 no floating channel strip: the links are an in-page card above the fo
 suite("Application Tools");
 test("SP08 Coming soon cards are plainly unavailable and come after the working tools", () => {
   const html = renderToStaticMarkup(<ToolsPage />);
-  const order = [...html.matchAll(/<h2[^>]*>([^<]+)<\/h2>/g)].map((m) => m[1]);
-  assert.deepEqual(order, ["Photo &amp; Signature", "Age &amp; Eligibility", "PDF Utilities", "Document Checker"]);
+  const order = [...html.matchAll(/<h3[^>]*>([^<]+)<\/h3>/g)].map((m) => m[1]);
+  assert.deepEqual(order, ["Photo &amp; Signature", "Age &amp; Eligibility", "JPG to PDF", "Merge PDF", "Reduce PDF Size", "More PDF tools", "Document Checker"]);
   assert.equal((html.match(/data-tool-coming-soon/g) ?? []).length, 2);
   assert.equal((html.match(/Not available yet\. It will open here when it is ready\./g) ?? []).length, 2);
   assert.ok(!/href="\/tools\/pdf|href="\/tools\/document/.test(html), "never linked");

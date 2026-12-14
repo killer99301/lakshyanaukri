@@ -1,0 +1,3 @@
+# Copied as they are from the installed pdfjs-dist, and test PDFs: never change their bytes.
+public/pdfjs/** -text
+tests/tools/fixtures/** -text

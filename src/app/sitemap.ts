@@ -1,3 +1,4 @@
+import { PDF_TOOLS } from "@/lib/tools/pdf/tools";
 import { MetadataRoute } from "next";
 import { getAllVerifiedOpportunitiesWithCMS } from "@/lib/repository";
 import { siteConfig } from "@/config/site";
@@ -59,6 +60,12 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       changeFrequency: "monthly",
       priority: 0.6,
     },
+    ...PDF_TOOLS.map((t) => ({
+      url: `${baseUrl}${t.href}`,
+      lastModified: new Date(),
+      changeFrequency: "monthly" as const,
+      priority: 0.6,
+    })),
     {
       // R3: the Latest updates archive (page 1; filtered views are not listed).
       url: `${baseUrl}/updates`,
