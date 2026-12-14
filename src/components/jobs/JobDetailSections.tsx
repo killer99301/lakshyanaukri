@@ -21,6 +21,7 @@ import { replacementOf } from "@/lib/cms/announcements";
 import { NewBadge } from "@/components/common/NewBadge";
 import { resolveDocumentAccess } from "@/lib/documents";
 import { formatDate } from "@/lib/utils";
+import { readOpeningDate } from "@/lib/opening-date";
 import { stageGroups } from "@/lib/exam-stage-kind";
 import { vacancyCategoryTable } from "@/lib/vacancy-categories";
 import { VacancyTableSection } from "@/components/jobs/VacancyTableSection";
@@ -49,6 +50,8 @@ export const JobDetailSections: React.FC<JobDetailSectionsProps> = ({ job, now: 
   const isPriv = job.type === "private";
   const isIntern = job.type === "internship";
   const vacancyText = getVacancyDisplay(job);
+  const opening = readOpeningDate(job.application.openDate);
+  if (opening.state === "unreadable") console.error(`[jobs] ${job.slug}: the saved application opening date cannot be read:`, job.application.openDate);
   // Announcements: current ones are the history; superseded ones only appear in a collapsed correction list.
   const currentList = getUpdatesSortedByDate(job);
   const correctedList = getSupersededUpdates(job);
@@ -283,10 +286,15 @@ export const JobDetailSections: React.FC<JobDetailSectionsProps> = ({ job, now: 
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              <tr className="text-[#0F172A]">
-                <td className="py-3.5 px-4 font-semibold">Application Open Date</td>
-                <td className="py-3.5 px-4 text-right font-bold">{formatDate(job.application.openDate)}</td>
-              </tr>
+              {/* No row when the notice gives no opening date; a date that cannot be read is flagged, never hidden */}
+              {opening.state !== "none" && (
+                <tr data-opening-date={opening.state} className="text-[#0F172A]">
+                  <td className="py-3.5 px-4 font-semibold">Application Open Date</td>
+                  <td className={`py-3.5 px-4 text-right font-bold ${opening.state === "unreadable" ? "text-red-700" : ""}`}>
+                    {opening.state === "shown" ? opening.text : "Could not be shown. Please check the official notice."}
+                  </td>
+                </tr>
+              )}
               <tr className="bg-[#FFF7ED] text-[#EA580C]">
                 <td className="py-3.5 px-4 font-extrabold">Application Closing Date</td>
                 <td className="py-3.5 px-4 text-right font-extrabold">
