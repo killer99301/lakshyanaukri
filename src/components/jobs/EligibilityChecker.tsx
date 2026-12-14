@@ -137,6 +137,18 @@ export function ageResultTone(verdict: AgeVerdict, restricted: boolean): { box: 
 const field = "h-10 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm font-semibold text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-[#EA580C]/40";
 const label = "block text-[11px] font-bold uppercase tracking-wider text-[#475569] mb-1";
 
+// A date-of-birth window can be checked on its own; an age range needs the
+// date the notice counts age on. With neither, there is nothing to check.
+const answerable = (l: AgeLimit) =>
+  Boolean(l.bornFrom || l.bornTo) || (Boolean(l.asOf) && (l.min != null || l.max != null || Boolean(l.categoryMax?.length)));
+
+/** Whether the age checker below is shown for these limits, so a link to #age-check is used only where it exists. */
+export function hasAgeChecker(ageLimit?: AgeLimit): boolean {
+  if (!ageLimit) return false;
+  const posts = ageLimit.postWise ?? [];
+  return posts.length > 0 ? posts.some((p) => answerable(limitForPost(ageLimit, p))) : answerable(ageLimit);
+}
+
 /**
  * Works out the visitor's age on the notice's cut-off date and compares it
  * with the printed limit. Runs in the browser; nothing typed here leaves it.
@@ -158,11 +170,7 @@ export function EligibilityChecker({ ageLimit }: { ageLimit?: AgeLimit }) {
   const limit: AgeLimit | null = posts.length === 0 ? ageLimit : chosen ? limitForPost(ageLimit, chosen) : null;
   const countedOn = limit?.asOf ?? (posts.length === 0 || posts.every((p) => !p.asOf) ? ageLimit.asOf : undefined);
 
-  // A date-of-birth window can be checked on its own; an age range needs the
-  // date the notice counts age on. With neither, there is nothing to check.
-  const answerable = (l: AgeLimit) =>
-    Boolean(l.bornFrom || l.bornTo) || (Boolean(l.asOf) && (l.min != null || l.max != null || Boolean(l.categoryMax?.length)));
-  if (!(posts.length > 0 ? posts.some((p) => answerable(limitForPost(ageLimit, p))) : answerable(ageLimit))) return null;
+  if (!hasAgeChecker(ageLimit)) return null;
 
   const byBirthDate = Boolean(limit && (limit.bornFrom || limit.bornTo));
   // An impossible date (31 February), a future one or an unlikely year is named instead of an answer.
@@ -175,7 +183,7 @@ export function EligibilityChecker({ ageLimit }: { ageLimit?: AgeLimit }) {
   const tone = result ? ageResultTone(result.verdict, Boolean(restriction)) : null;
 
   return (
-    <div className="p-5 rounded-2xl border border-[#FED7AA] bg-[#FFF7ED]/60 space-y-4" id="age-check">
+    <div className="scroll-mt-32 p-5 rounded-2xl border border-[#FED7AA] bg-[#FFF7ED]/60 space-y-4" id="age-check">
       <div>
         <h3 className="text-sm font-black text-[#0F172A]">Check your age for this recruitment</h3>
         <p className="text-xs font-medium text-[#475569] mt-0.5">

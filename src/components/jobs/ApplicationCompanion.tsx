@@ -22,6 +22,7 @@ import type { Opportunity } from "@/types";
 import { getOpportunityApplicationStatus } from "@/lib/lifecycle";
 import { useIndiaNow } from "@/lib/india-today";
 import { siteConfig } from "@/config/site";
+import { hasAgeChecker } from "@/components/jobs/EligibilityChecker";
 import { FormArt, LnPendulum, LotusIcon, TempleArt, ToolsIcon } from "@/components/jobs/CompanionArt";
 
 const DEADLINE_FIRST = "Your deadline comes first. Never delay a required application to wait for a favourable time.";
@@ -128,7 +129,9 @@ export function ApplicationCompanion({ job, now: nowProp }: { job: Opportunity; 
   const isGov = job.type === "government";
   const { anantamarg } = siteConfig.ecosystem;
   const muhurat: CompanionItem[] = anantamarg.formMuhuratLive ? [{ label: "Auspicious timings (Shubh Muhurat)", href: anantamarg.muhuratUrl }] : [];
-  const ageCheck: CompanionItem[] = isGov ? [{ label: "Check age and eligibility criteria", href: "#eligibility" }] : [];
+  // The age checker itself where the page has one: on a phone it can be several screens below the criteria's heading.
+  const ageCheckHref = hasAgeChecker(isGov ? job.ageLimit : undefined) ? "#age-check" : "#eligibility";
+  const ageCheck: CompanionItem[] = isGov ? [{ label: "Check age and eligibility criteria", href: ageCheckHref }] : [];
 
   return (
     <section

@@ -9,6 +9,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { suite, test, assert } from "../intelligence/suite";
 import { readRequirement, toPx, targetPixels, requirementProblem, placement, chooseQuality, kbOf } from "@/lib/tools/photo-resize";
 import { ApplicationCompanion } from "@/components/jobs/ApplicationCompanion";
+import { EligibilityChecker } from "@/components/jobs/EligibilityChecker";
 import { PhotoSignatureTool } from "@/components/tools/PhotoSignatureTool";
 import ToolsPage from "@/app/(main)/tools/page";
 import { MAIN_NAV_ITEMS } from "@/lib/constants";
@@ -86,9 +87,26 @@ test("AT07 an open job shows the shortcuts; a closed one does not", () => {
   assert.match(open, /data-companion-card="tools"/);
   assert.match(open, /href="\/tools\/photo-signature\?mode=photo"/);
   assert.match(open, /href="\/tools\/photo-signature\?mode=signature"/);
-  assert.match(open, /href="#eligibility"/, "the job's own age checker");
+  assert.match(open, /href="#eligibility"/, "no age checker on this page: its criteria");
   assert.ok(!/\/tools\/pdf/.test(open), "no link to a tool not built yet");
   assert.equal(renderToStaticMarkup(<ApplicationCompanion job={job("2000-06-30")} />), "");
+});
+test("AT12 the age link opens the age checker itself wherever the page has one, and never an anchor that is missing", () => {
+  const cases: [string, object | undefined, boolean][] = [
+    ["range and cut-off date", { min: 20, max: 26, asOf: "2027-01-01" }, true],
+    ["birth dates only", { bornFrom: "2001-01-02", bornTo: "2007-01-01" }, true],
+    ["post by post", { postWise: [{ post: "A", max: 30, asOf: "2027-01-01" }, { post: "B" }] }, true],
+    ["range without a cut-off date", { min: 18, max: 30 }, false],
+    ["post by post, nothing to count from", { postWise: [{ post: "A", max: 30 }] }, false],
+    ["no age limit", undefined, false],
+  ];
+  for (const [name, ageLimit, shown] of cases) {
+    const checker = renderToStaticMarkup(<EligibilityChecker ageLimit={ageLimit as never} />);
+    assert.equal(checker.includes('id="age-check"'), shown, name);
+    const link = renderToStaticMarkup(<ApplicationCompanion job={{ ...job("2099-12-31"), ageLimit } as unknown as Opportunity} />);
+    assert.equal(link.includes('href="#age-check"'), shown, name);
+    assert.equal(link.includes('href="#eligibility"'), !shown, name);
+  }
 });
 test("AT10 the Application Companion: AnantaMarg on open government notices only, its existing pages only, deadline first", () => {
   const open = renderToStaticMarkup(<ApplicationCompanion job={job("2099-12-31")} />);
@@ -106,7 +124,7 @@ test("AT10 the Application Companion: AnantaMarg on open government notices only
   assert.match(renderToStaticMarkup(<ApplicationCompanion job={upcoming} />), /data-companion-card="anantamarg"/, "not open yet: still about to apply");
   const intern = renderToStaticMarkup(<ApplicationCompanion job={{ type: "internship", application: { openDate: "2000-01-01", closeDate: "2099-12-31" } } as unknown as Opportunity} />);
   assert.match(intern, /data-companion-card="tools"/);
-  assert.ok(!/anantamarg|#eligibility/i.test(intern), "no muhurat or government age check on an internship");
+  assert.ok(!/anantamarg|#eligibility|#age-check/i.test(intern), "no muhurat or government age check on an internship");
 });
 test("AT11 one shared section: the old AnantaMarg line, sidebar card and Preparing to apply box are gone", () => {
   const page = readFileSync("src/app/(main)/jobs/[slug]/page.tsx", "utf8");
