@@ -76,7 +76,7 @@ function CompanionLink({ href, className, children }: { href: string; className:
       </a>
     );
   }
-  if (href.startsWith("#")) return <a href={href} className={className}>{children}</a>;
+  // Sections too: after a plain "#" anchor, Back from a tool changed the address but left the tool on screen.
   return <Link href={href} className={className}>{children}</Link>;
 }
 

@@ -125,6 +125,12 @@ test("AT13 the orange section tab is the section on screen, in page order, whate
   assert.equal(ids.length, 10);
   for (const id of ids) assert.ok(followed.includes(`"${id}"`), `${id} is followed`);
 });
+test("AT14 a section link is a site link, so Back from a tool returns to the job page", () => {
+  const src = readFileSync("src/components/jobs/ApplicationCompanion.tsx", "utf8");
+  const plain = [...src.matchAll(/<a\s[^>]*>/g)].map((m) => m[0]);
+  assert.equal(plain.length, 1, "one plain anchor");
+  assert.match(plain[0], /target="_blank"/, "only for another site, in a new tab");
+});
 test("AT10 the Application Companion: AnantaMarg on open government notices only, its existing pages only, deadline first", () => {
   const open = renderToStaticMarkup(<ApplicationCompanion job={job("2099-12-31")} />);
   const outside = [...open.matchAll(/<a[^>]*href="(https?:[^"]+)"[^>]*>(.*?)<\/a>/g)].map((m) => [text(m[2]).replace(/\s*\(opens in a new tab\)/, "").trim(), m[1]]);
