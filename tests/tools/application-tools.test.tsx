@@ -9,6 +9,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { suite, test, assert } from "../intelligence/suite";
 import { readRequirement, toPx, targetPixels, requirementProblem, placement, chooseQuality, kbOf } from "@/lib/tools/photo-resize";
 import { ApplicationCompanion } from "@/components/jobs/ApplicationCompanion";
+import { JobSectionTabs, sectionOnScreen } from "@/components/jobs/JobSectionTabs";
 import { EligibilityChecker } from "@/components/jobs/EligibilityChecker";
 import { PhotoSignatureTool } from "@/components/tools/PhotoSignatureTool";
 import ToolsPage from "@/app/(main)/tools/page";
@@ -107,6 +108,22 @@ test("AT12 the age link opens the age checker itself wherever the page has one, 
     assert.equal(link.includes('href="#age-check"'), shown, name);
     assert.equal(link.includes('href="#eligibility"'), !shown, name);
   }
+});
+test("AT13 the orange section tab is the section on screen, in page order, whatever the order of the tabs", () => {
+  const at = (notice: number, overview: number, age: number) =>
+    sectionOnScreen([{ id: "overview", top: overview }, { id: "eligibility", top: age }, { id: "official-notification", top: notice }]);
+  assert.equal(at(857, 1129, 3769), undefined, "top of the page: the first tab stays");
+  assert.equal(at(100, 372, 3012), "official-notification", "its card comes before the overview");
+  assert.equal(at(-200, 72, 2712), "overview");
+  assert.equal(at(-2784, -2512, 128), "eligibility", "where a link to the section lands");
+  assert.equal(at(-5448, -5176, -2536), "eligibility", "still inside it, at the age checker");
+  const html = renderToStaticMarkup(<JobSectionTabs />);
+  assert.equal((html.match(/aria-current="true"/g) ?? []).length, 1);
+  assert.match(html, /aria-current="true"[^>]*>Overview</);
+  const ids = [...readFileSync("src/components/jobs/JobSectionTabs.tsx", "utf8").matchAll(/\{ id: "([a-z-]+)", label/g)].map((m) => m[1]);
+  const followed = readFileSync("src/components/jobs/JobSectionTabs.tsx", "utf8").match(/const SECTION_IDS = \[([\s\S]*?)\]/)![1];
+  assert.equal(ids.length, 10);
+  for (const id of ids) assert.ok(followed.includes(`"${id}"`), `${id} is followed`);
 });
 test("AT10 the Application Companion: AnantaMarg on open government notices only, its existing pages only, deadline first", () => {
   const open = renderToStaticMarkup(<ApplicationCompanion job={job("2099-12-31")} />);
