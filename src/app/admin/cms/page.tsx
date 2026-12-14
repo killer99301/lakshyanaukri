@@ -3,8 +3,9 @@
 // Phase D: CMS — Recruitment Records List
 // ═══════════════════════════════════════════════════════════
 
-import { useState, useEffect, useCallback, useMemo } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { AttentionPanel } from "./AttentionPanel";
 import { ImporterLink } from "./import/ImporterLink";
 
@@ -118,8 +119,27 @@ interface RecordRow {
 // the last published version.
 const editingLive = (r: RecordRow) => Boolean(r.published_at) && (r.draft_state === "DRAFT" || r.draft_state === "APPROVED");
 
-// Approved records are drafts that have not gone live yet.
-const filterOf = (state: string): string => (state === "APPROVED" ? "DRAFT" : state);
+interface ListPage {
+  records: RecordRow[];
+  /** Records matching the filter and the search, on every page. */
+  total: number;
+  /** Records held under each filter, whatever is being searched. */
+  counts: Record<Filter, number>;
+  page: number;
+  pageSize: number;
+}
+
+const pagerButton = (disabled: boolean): React.CSSProperties => ({
+  padding: "6px 12px",
+  borderRadius: 999,
+  fontSize: 12,
+  fontWeight: 600,
+  background: "transparent",
+  color: "#e2e8f0",
+  border: "1px solid #2b3a5c",
+  cursor: disabled ? "default" : "pointer",
+  opacity: disabled ? 0.4 : 1,
+});
 
 function updatedLabel(iso: string | undefined, now: number): string {
   if (!iso) return "—";
@@ -132,50 +152,75 @@ function updatedLabel(iso: string | undefined, now: number): string {
 }
 
 export default function CmsListPage() {
-  const [records, setRecords] = useState<RecordRow[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [query, setQuery] = useState("");
-  const [filter, setFilter] = useState<Filter>("ALL");
-  const [loadedAt, setLoadedAt] = useState(0);
+  return (
+    <Suspense fallback={<div style={S.empty}>Loading records…</div>}>
+      <JobsList />
+    </Suspense>
+  );
+}
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    try {
-      const res = await fetch("/api/admin/cms/records");
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = await res.json();
-      setRecords(data.records ?? []);
-      setLoadedAt(Date.now());
-    } catch (e) {
-      setError(String(e));
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+function JobsList() {
+  // The address remembers the page, filter and search, so coming back from a
+  // job returns to the same place in the list.
+  const address = useSearchParams();
+  const [typed, setTyped] = useState(address.get("q") ?? "");
+  const [query, setQuery] = useState(typed.trim());
+  const [filter, setFilter] = useState<Filter>(FILTERS.find((f) => f === address.get("status")) ?? "ALL");
+  const [page, setPage] = useState(Math.max(1, Number.parseInt(address.get("page") ?? "1", 10) || 1));
+  const [loaded, setLoaded] = useState<{ key: string; at: number; list: ListPage } | null>(null);
+  const [failed, setFailed] = useState<{ key: string; message: string } | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const listTop = useRef<HTMLDivElement>(null);
 
-  useEffect(() => { void load(); }, [load]);
+  // Search once typing pauses; a new search starts at its first page.
+  useEffect(() => {
+    const next = typed.trim();
+    if (next === query) return;
+    const timer = setTimeout(() => { setQuery(next); setPage(1); }, 300);
+    return () => clearTimeout(timer);
+  }, [typed, query]);
 
-  const counts = useMemo(() => {
-    const c: Record<Filter, number> = { ALL: records.length, DRAFT: 0, PUBLISHED: 0, ARCHIVED: 0 };
-    for (const r of records) {
-      const key = filterOf(r.draft_state) as Filter;
-      if (key in c && key !== "ALL") c[key]++;
-    }
-    return c;
-  }, [records]);
+  const params = new URLSearchParams();
+  if (query) params.set("q", query);
+  if (filter !== "ALL") params.set("status", filter);
+  if (page > 1) params.set("page", String(page));
+  const key = params.toString();
 
-  const visible = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return records.filter((r) => {
-      if (filter !== "ALL" && filterOf(r.draft_state) !== filter) return false;
-      if (!q) return true;
-      return [r.title_text, r.organization_name, r.organization_id, r.slug].some((v) => (v ?? "").toLowerCase().includes(q));
-    });
-  }, [records, query, filter]);
+  useEffect(() => {
+    const suffix = key ? `?${key}` : "";
+    if (window.location.search !== suffix) window.history.replaceState(null, "", `${window.location.pathname}${suffix}`);
+    // A slower answer to an earlier choice must never replace the current one.
+    const request = new AbortController();
+    void (async () => {
+      try {
+        const res = await fetch(`/api/admin/cms/records${suffix}`, { signal: request.signal });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const list = (await res.json()) as ListPage;
+        if (request.signal.aborted) return;
+        setLoaded({ key, at: Date.now(), list });
+        setFailed(null);
+      } catch (e) {
+        if (!request.signal.aborted) setFailed({ key, message: String(e) });
+      }
+    })();
+    return () => request.abort();
+  }, [key, attempt]);
 
-  if (loading) return <div style={S.empty}>Loading records…</div>;
-  if (error) return <div style={{ ...S.empty, color: "#f85149" }}>Error: {error}</div>;
+  const error = failed?.key === key ? failed.message : null;
+  if (!loaded) {
+    return error
+      ? <div style={{ ...S.empty, color: "#f85149" }}>Error: {error}</div>
+      : <div style={S.empty}>Loading records…</div>;
+  }
+
+  const { records, total, counts, pageSize } = loaded.list;
+  const busy = loaded.key !== key && !error;
+  const pages = Math.max(1, Math.ceil(total / pageSize));
+  const first = (loaded.list.page - 1) * pageSize + 1;
+  const goTo = (next: number) => {
+    setPage(next);
+    listTop.current?.scrollIntoView({ block: "start" });
+  };
 
   return (
     <div>
@@ -196,7 +241,7 @@ export default function CmsListPage() {
 
       <AttentionPanel />
 
-      {records.length === 0 ? (
+      {counts.ALL === 0 ? (
         <div style={{ ...S.card, ...S.empty }}>
           No records yet.{" "}
           <Link href="/admin/cms/new" style={{ color: "#62b5ff" }}>
@@ -205,14 +250,15 @@ export default function CmsListPage() {
         </div>
       ) : (
         <>
-          <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap", marginBottom: 14 }}>
+          <div ref={listTop} style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap", marginBottom: 14, scrollMarginTop: 72 }}>
             <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
               {FILTERS.map((f) => {
                 const active = filter === f;
                 return (
                   <button
                     key={f}
-                    onClick={() => setFilter(f)}
+                    onClick={() => { setFilter(f); setPage(1); }}
+                    aria-pressed={active}
                     style={{
                       padding: "6px 12px",
                       borderRadius: 999,
@@ -232,8 +278,8 @@ export default function CmsListPage() {
             </div>
             <input
               type="search"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
+              value={typed}
+              onChange={(e) => setTyped(e.target.value)}
               placeholder="Search by title or organisation…"
               aria-label="Search jobs"
               style={{
@@ -250,8 +296,13 @@ export default function CmsListPage() {
             />
           </div>
 
-          <div style={{ ...S.card, overflowX: "auto" }}>
-            {visible.length === 0 ? (
+          <div aria-busy={busy} style={{ ...S.card, overflowX: "auto", opacity: busy ? 0.6 : 1 }}>
+            {error ? (
+              <div role="alert" style={{ ...S.empty, color: "#f85149" }}>
+                Could not load the list ({error}).{" "}
+                <button onClick={() => { setFailed(null); setAttempt((n) => n + 1); }} style={pagerButton(false)}>Try again</button>
+              </div>
+            ) : records.length === 0 ? (
               <div style={S.empty}>Nothing matches. Clear the search or pick another filter.</div>
             ) : (
               <table style={S.table}>
@@ -265,7 +316,7 @@ export default function CmsListPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {visible.map((r) => {
+                  {records.map((r) => {
                     const color = r.taken_down ? "#f85149" : STATE_COLORS[r.draft_state] ?? "#8c9bb8";
                     return (
                       <tr key={r.id} className="cms-row">
@@ -295,7 +346,7 @@ export default function CmsListPage() {
                           </span>
                         </td>
                         <td style={{ ...S.td, color: "#8c9bb8", fontSize: 12, whiteSpace: "nowrap" }}>
-                          {updatedLabel(r.updated_at, loadedAt)}
+                          {updatedLabel(r.updated_at, loaded.at)}
                         </td>
                         <td style={{ ...S.td, textAlign: "right", whiteSpace: "nowrap" }}>
                           {(r.draft_state === "PUBLISHED" || editingLive(r)) && !r.taken_down && (
@@ -319,6 +370,20 @@ export default function CmsListPage() {
               </table>
             )}
           </div>
+          {!error && total > 0 && (
+            <nav aria-label="Pages of jobs" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap", marginTop: 14, fontSize: 12, color: "#8c9bb8", fontVariantNumeric: "tabular-nums" }}>
+              <span role="status">
+                Showing {first}–{first + records.length - 1} of {total} {total === 1 ? "record" : "records"}
+              </span>
+              {pages > 1 && (
+                <span style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                  <button disabled={busy || loaded.list.page <= 1} onClick={() => goTo(loaded.list.page - 1)} style={pagerButton(loaded.list.page <= 1)}>← Previous</button>
+                  Page {loaded.list.page} of {pages}
+                  <button disabled={busy || loaded.list.page >= pages} onClick={() => goTo(loaded.list.page + 1)} style={pagerButton(loaded.list.page >= pages)}>Next →</button>
+                </span>
+              )}
+            </nav>
+          )}
           <style>{".cms-row td { transition: background-color .15s ease; } .cms-row:hover td { background: rgba(99,102,241,0.08); }"}</style>
         </>
       )}

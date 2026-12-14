@@ -1,5 +1,5 @@
 // ═══════════════════════════════════════════════════════════
-// GET  /api/admin/cms/records  — list all recruitment records
+// GET  /api/admin/cms/records  — one page of records (?q, status, page, pageSize)
 // POST /api/admin/cms/records  — create a new record
 // ═══════════════════════════════════════════════════════════
 
@@ -8,7 +8,7 @@ export const runtime = "nodejs";
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { requireAdmin, validateOrigin } from "@/lib/auth/guard";
-import { sql } from "@/lib/db";
+import { listRecordsPage, parseListRequest } from "@/lib/cms/record-list";
 import { makePendingField } from "@/lib/cms/validation";
 import {
   createRecruitmentChecked,
@@ -22,17 +22,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   if (auth instanceof NextResponse) return auth;
 
   try {
-    const rows = await sql`
-      SELECT
-        id, slug, draft_state, record_revision,
-        organization_id, organization_name, title_text, gov_type,
-        created_at, updated_at, published_at, taken_down IS NOT NULL AS taken_down
-      FROM recruitments
-      ORDER BY updated_at DESC
-      LIMIT 100
-    `;
-
-    return NextResponse.json({ records: rows });
+    return NextResponse.json(await listRecordsPage(parseListRequest(request.nextUrl.searchParams)));
   } catch (err) {
     console.error("[CMS] list error", err);
     return NextResponse.json({ error: "Failed to load records" }, { status: 500 });
