@@ -66,6 +66,22 @@ interface CompanionCardProps {
 
 const isExternal = (href: string) => /^https?:/.test(href);
 
+/**
+ * Opens a section of this page. Left to the browser, the jump adds a history entry the router cannot restore: opening a
+ * tool next and pressing Back changed the address but left the tool on screen. A site link (next/link) does not move the
+ * page when pressed a second time. So the entry is added through the router's own pushState, and the page always moves.
+ */
+function goToSection(e: React.MouseEvent, href: string) {
+  const section = document.getElementById(href.slice(1));
+  if (!section || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  e.preventDefault();
+  if (window.location.hash !== href) window.history.pushState(null, "", href);
+  section.scrollIntoView();
+  // As the browser does: the next Tab key press continues from the section.
+  section.tabIndex = -1;
+  section.focus({ preventScroll: true });
+}
+
 /** A link to this site, to a section of this page, or (in a new tab, and saying so) to another site. */
 function CompanionLink({ href, className, children }: { href: string; className: string; children: React.ReactNode }) {
   if (isExternal(href)) {
@@ -76,7 +92,7 @@ function CompanionLink({ href, className, children }: { href: string; className:
       </a>
     );
   }
-  // Sections too: after a plain "#" anchor, Back from a tool changed the address but left the tool on screen.
+  if (href.startsWith("#")) return <a href={href} onClick={(e) => goToSection(e, href)} className={className}>{children}</a>;
   return <Link href={href} className={className}>{children}</Link>;
 }
 
