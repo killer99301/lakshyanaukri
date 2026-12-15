@@ -17,13 +17,16 @@ test("SF01 the picker's spelling finds the job's spelling", () => {
   assert.notEqual(stateKey("Bihar"), stateKey("Delhi"));
 });
 
-test("SF02 a chosen state shows its jobs and the nationwide ones; All India shows everything", () => {
-  assert.deepEqual(slugs("Jammu & Kashmir"), ["jkssb", "rrb", "ssc"]);
-  assert.deepEqual(slugs("Delhi NCR"), ["dsssb", "rrb", "ssc"]);
-  assert.deepEqual(slugs("Bihar"), ["bpsc", "btsc", "rrb", "ssc"]);
-  assert.deepEqual(slugs("Kerala"), ["rrb", "ssc"]);
-  assert.equal(slugs("All India").length, 6);
+// Changed on purpose, 15 Dec 2026 (owner): a state used to show the nationwide jobs as well.
+test("SF02 a chosen state shows its own jobs only; nationwide is a choice of its own; All States shows everything", () => {
+  assert.deepEqual(slugs("Jammu & Kashmir"), ["jkssb"]);
+  assert.deepEqual(slugs("Delhi NCR"), ["dsssb"]);
+  assert.deepEqual(slugs("Bihar"), ["bpsc", "btsc"]);
+  assert.deepEqual(slugs("Kerala"), []);
+  assert.deepEqual(slugs("All India jobs"), ["rrb", "ssc"]);
+  assert.equal(slugs("All States").length, 6);
   assert.equal(slugs("").length, 6);
+  assert.equal(slugs("All India").length, 6, "older links say All India for every state");
 });
 
 test("SF03 counts per state, nationwide jobs counted apart", () => {
@@ -36,9 +39,9 @@ test("SF03 counts per state, nationwide jobs counted apart", () => {
   assert.equal(isNationwide("Bihar"), false);
 });
 
-test("SF04 a picked state explains its results: its own jobs plus the all-India ones", () => {
-  assert.equal(stateChoiceLine("Bihar", 3, 21), "3 Bihar jobs + 21 open to all of India = 24 jobs");
-  assert.equal(stateChoiceLine("Goa", 1, 1), "1 Goa job + 1 open to all of India = 2 jobs");
-  assert.equal(stateChoiceLine("Goa", 0, 21), "No Goa jobs right now, so you see the 21 jobs open to all of India");
-  assert.equal(stateChoiceLine("Bihar", 3, 0), "3 jobs in Bihar");
+test("SF04 a picked state explains its results: its own number, never the nationwide ones added", () => {
+  assert.equal(stateChoiceLine("Bihar", 3, 21), "3 Bihar jobs. All India jobs are listed separately.");
+  assert.equal(stateChoiceLine("Goa", 1, 1), "1 Goa job. All India jobs are listed separately.");
+  assert.equal(stateChoiceLine("Goa", 0, 21), "No Goa jobs right now. All India jobs are listed separately.");
+  assert.equal(stateChoiceLine("Bihar", 3, 0), "3 Bihar jobs.");
 });

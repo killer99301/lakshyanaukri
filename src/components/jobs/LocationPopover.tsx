@@ -3,6 +3,7 @@
 import React, { useState, useRef, useEffect } from "react";
 import { MapPin, ChevronDown, Search, Check, Sparkles, X } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { ALL_INDIA_JOBS, ALL_STATES, INDIAN_STATES, REGIONS_AND_UTS, placeChoice } from "@/lib/places";
 
 interface LocationPopoverProps {
   selectedLocation: string;
@@ -23,54 +24,16 @@ export const POPULAR_LOCATIONS = [
   "Rajasthan",
 ];
 
-// 2. All States (28 States)
-export const INDIAN_STATES = [
-  "Andhra Pradesh",
-  "Arunachal Pradesh",
-  "Assam",
-  "Bihar",
-  "Chhattisgarh",
-  "Goa",
-  "Gujarat",
-  "Haryana",
-  "Himachal Pradesh",
-  "Jharkhand",
-  "Karnataka",
-  "Kerala",
-  "Madhya Pradesh",
-  "Maharashtra",
-  "Manipur",
-  "Meghalaya",
-  "Mizoram",
-  "Nagaland",
-  "Odisha",
-  "Punjab",
-  "Rajasthan",
-  "Sikkim",
-  "Tamil Nadu",
-  "Telangana",
-  "Tripura",
-  "Uttar Pradesh",
-  "Uttarakhand",
-  "West Bengal",
-];
-
-// 3. Union Territories & Special Regions (Delhi NCR treated as a region)
-export const REGIONS_AND_UTS = [
-  "Delhi NCR",
-  "Andaman & Nicobar Islands",
-  "Chandigarh",
-  "Dadra & Nagar Haveli and Daman & Diu",
-  "Jammu & Kashmir",
-  "Ladakh",
-  "Lakshadweep",
-  "Puducherry",
-];
-
 // Combine all unique locations for master filtering
 export const ALL_LOCATIONS_MASTER = Array.from(
-  new Set(["All India", ...POPULAR_LOCATIONS, ...INDIAN_STATES, ...REGIONS_AND_UTS])
+  new Set([ALL_STATES, ALL_INDIA_JOBS, ...POPULAR_LOCATIONS, ...INDIAN_STATES, ...REGIONS_AND_UTS])
 );
+
+// The two choices that are not a state: every recruitment, and nationwide recruitments only.
+const WIDE_CHOICES = [
+  { name: ALL_STATES, note: "Every recruitment" },
+  { name: ALL_INDIA_JOBS, note: "Nationwide recruitments only" },
+];
 
 // City alias mapping for smart search (e.g. typing "Pat" -> Patna matches Bihar)
 const CITY_ALIASES: Record<string, string[]> = {
@@ -94,11 +57,12 @@ const CITY_ALIASES: Record<string, string[]> = {
 };
 
 export const LocationPopover: React.FC<LocationPopoverProps> = ({
-  selectedLocation,
+  selectedLocation: chosenPlace,
   onSelectLocation,
   className,
   buttonClassName,
 }) => {
+  const selectedLocation = placeChoice(chosenPlace);
   const [isOpen, setIsOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const popoverRef = useRef<HTMLDivElement | null>(null);
@@ -172,9 +136,33 @@ export const LocationPopover: React.FC<LocationPopoverProps> = ({
     ...matchLocation(loc),
   })).filter((item) => item.matches);
 
+  const filteredWide = WIDE_CHOICES.filter((c) => c.name.toLowerCase().includes(q));
+
+  // A popular state is in the state list too: it is one result, not two.
   const totalResultsCount = isSearching
-    ? filteredPopular.length + filteredStates.length + filteredRegions.length
+    ? filteredWide.length + new Set([...filteredPopular, ...filteredStates, ...filteredRegions].map((item) => item.name)).size
     : ALL_LOCATIONS_MASTER.length;
+
+  const wideChoice = ({ name, note }: (typeof WIDE_CHOICES)[number]) => (
+    <button
+      key={name}
+      type="button"
+      onClick={() => handleSelect(name)}
+      className={cn(
+        "w-full flex items-center justify-between px-3 py-2 rounded-xl font-bold transition-all text-left cursor-pointer",
+        selectedLocation === name
+          ? "bg-[#FFF7ED] text-[#EA580C] border border-[#FED7AA]"
+          : "text-[#0F172A] hover:bg-slate-50 hover:text-[#EA580C]"
+      )}
+    >
+      <span className="flex items-center gap-2 min-w-0">
+        <Sparkles className="h-3.5 w-3.5 text-[#EA580C] shrink-0" />
+        <span>{name}</span>
+        <span className="text-[10px] font-semibold text-slate-500 truncate">{note}</span>
+      </span>
+      {selectedLocation === name && <Check className="h-3.5 w-3.5 text-[#EA580C] shrink-0" />}
+    </button>
+  );
 
   return (
     <div ref={popoverRef} className={cn("relative shrink-0 overflow-visible", className)}>
@@ -192,7 +180,7 @@ export const LocationPopover: React.FC<LocationPopoverProps> = ({
         )}
       >
         <MapPin className="h-3.5 w-3.5 text-[#EA580C] absolute left-2.5 pointer-events-none" />
-        <span className="truncate">{selectedLocation || "All India"}</span>
+        <span className="truncate">{selectedLocation}</span>
         <ChevronDown
           className={cn(
             "h-3.5 w-3.5 text-slate-400 absolute right-2.5 transition-transform duration-200 pointer-events-none",
@@ -205,7 +193,7 @@ export const LocationPopover: React.FC<LocationPopoverProps> = ({
       {isOpen && (
         <div
           role="listbox"
-          className="absolute right-0 sm:left-0 top-full mt-2 w-80 sm:w-84 max-w-[calc(100vw-2rem)] bg-white border border-[#E2E8F0] rounded-2xl shadow-2xl shadow-slate-900/15 z-50 overflow-hidden"
+          className="absolute left-1/2 -translate-x-1/2 sm:left-0 sm:translate-x-0 top-full mt-2 w-80 sm:w-84 max-w-[calc(100vw-2rem)] bg-white border border-[#E2E8F0] rounded-2xl shadow-2xl shadow-slate-900/15 z-50 overflow-hidden"
         >
           {/* Search Header Bar */}
           <div className="p-2.5 border-b border-slate-100 bg-slate-50/80 sticky top-0 z-10">
@@ -233,29 +221,8 @@ export const LocationPopover: React.FC<LocationPopoverProps> = ({
 
           {/* Scrollable Container (Max height ~360px) */}
           <div className="max-h-[360px] overflow-y-auto p-2 space-y-3 scrollbar-thin scrollbar-thumb-slate-200 text-xs">
-            {/* All India Base Option */}
-            {!isSearching && (
-              <div>
-                <button
-                  type="button"
-                  onClick={() => handleSelect("All India")}
-                  className={cn(
-                    "w-full flex items-center justify-between px-3 py-2 rounded-xl font-bold transition-all text-left cursor-pointer",
-                    selectedLocation === "All India"
-                      ? "bg-[#FFF7ED] text-[#EA580C] border border-[#FED7AA]"
-                      : "text-[#0F172A] hover:bg-slate-50 hover:text-[#EA580C]"
-                  )}
-                >
-                  <div className="flex items-center gap-2">
-                    <Sparkles className="h-3.5 w-3.5 text-[#EA580C]" />
-                    <span>All India</span>
-                  </div>
-                  {selectedLocation === "All India" && (
-                    <Check className="h-3.5 w-3.5 text-[#EA580C] shrink-0" />
-                  )}
-                </button>
-              </div>
-            )}
+            {/* Every recruitment, or nationwide ones only */}
+            {!isSearching && <div className="space-y-0.5">{WIDE_CHOICES.map(wideChoice)}</div>}
 
             {/* Popular Locations Section */}
             {!isSearching && (
@@ -292,7 +259,7 @@ export const LocationPopover: React.FC<LocationPopoverProps> = ({
               <>
                 <div className="space-y-1">
                   <span className="text-[10px] font-black text-slate-400 uppercase tracking-wider px-3 block">
-                    All States (28)
+                    States (28)
                   </span>
                   <div className="space-y-0.5 pt-0.5">
                     {INDIAN_STATES.map((loc) => {
@@ -355,24 +322,7 @@ export const LocationPopover: React.FC<LocationPopoverProps> = ({
                 <div className="space-y-0.5 pt-0.5">
                   {totalResultsCount > 0 ? (
                     <>
-                      {/* Check if All India matches query */}
-                      {"all india".includes(q) && (
-                        <button
-                          type="button"
-                          onClick={() => handleSelect("All India")}
-                          className={cn(
-                            "w-full flex items-center justify-between px-3 py-1.5 rounded-xl font-medium transition-all text-left cursor-pointer",
-                            selectedLocation === "All India"
-                              ? "bg-[#FFF7ED] text-[#EA580C] font-bold border border-[#FED7AA]"
-                              : "text-[#475569] hover:bg-slate-50 hover:text-[#0F172A]"
-                          )}
-                        >
-                          <span>All India</span>
-                          {selectedLocation === "All India" && (
-                            <Check className="h-3.5 w-3.5 text-[#EA580C] shrink-0" />
-                          )}
-                        </button>
-                      )}
+                      {filteredWide.map(wideChoice)}
 
                       {/* Display matched items */}
                       {Array.from(

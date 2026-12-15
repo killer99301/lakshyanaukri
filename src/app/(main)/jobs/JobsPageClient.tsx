@@ -12,14 +12,17 @@ import { MarketplaceJobCard } from "@/components/jobs/MarketplaceJobCard";
 import { JobsRightSidebar, SIDEBAR_ORGANIZATIONS, type QuickLinkKind } from "@/components/jobs/JobsRightSidebar";
 import { JobsPagination } from "@/components/jobs/JobsPagination";
 import { EligibilityPromo } from "@/components/jobs/EligibilityPromo";
-import { searchOpportunities, closestMatches, spellingSuggestion, textSearch, getDefaultFilterState, jobsUrlState, inGovScope, isNationwide, GOV_SCOPE_LABELS, SortOption, type GovScope } from "@/lib/filters";
+import { searchOpportunities, closestJobs as closestTo, nationwideAlongside, readSearch, searchSuggestion, shownPlace, findJobs, textSearch, getDefaultFilterState, jobsUrlState, inGovScope, GOV_SCOPE_LABELS, SortOption, type GovScope } from "@/lib/filters";
 import { JOBS_PER_PAGE, jobsPageHref } from "@/lib/jobs-pages";
+import { ALL_INDIA_JOBS, ALL_STATES, isAllStates } from "@/lib/places";
 import type { Opportunity, FilterState } from "@/types";
 import { PageReveal } from "@/components/common/motion/PageReveal";
 import { AmbientBackground } from "@/components/common/motion/AmbientBackground";
 import { useIndiaNow } from "@/lib/india-today";
 
 const ITEMS_PER_PAGE = JOBS_PER_PAGE;
+/** How many All India jobs are listed under a state's own; the rest are one click away. */
+const NATIONWIDE_SHOWN = 5;
 
 /** ?page=3 → 3. No ?page, or anything that is not a whole number from 1 up, is null. */
 function pageFromParams(params: { get(name: string): string | null }): number | null {
@@ -43,10 +46,9 @@ type UrlParams = { get(name: string): string | null; toString(): string };
 
 function JobsPageContent({ opportunities, searchParams, basePage = 1 }: JobsPageClientProps & { searchParams: UrlParams }) {
   const initialQuery = searchParams.get("q") || "";
-  const initialLocation = searchParams.get("location") || "All India";
 
   const [searchQuery, setSearchQuery] = useState(initialQuery);
-  const [selectedLocation, setSelectedLocation] = useState(initialLocation);
+  const [selectedLocation, setSelectedLocation] = useState(() => jobsUrlState(searchParams).location);
   const [sortBy, setSortBy] = useState<SortOption>("latest");
   const [viewMode, setViewMode] = useState<"compact-list" | "card-grid">("compact-list");
   // The page number lives in the address (?page=2), not in memory, so the
@@ -103,7 +105,7 @@ function JobsPageContent({ opportunities, searchParams, basePage = 1 }: JobsPage
   const popularTerms = useMemo(
     () =>
       ["SSC CGL", "SSC CHSL", "BPSC", "UPSC", "Banking", "Railway", "12th Pass", "Graduate", "Teaching", "Defence"]
-        .filter((term) => textSearch(opportunities, term).length > 0)
+        .filter((term) => findJobs(opportunities, term).length > 0)
         .slice(0, 7),
     [opportunities],
   );
@@ -122,7 +124,7 @@ function JobsPageContent({ opportunities, searchParams, basePage = 1 }: JobsPage
     setFilters(initialFilterState);
     setGovScope(null);
     setSearchQuery("");
-    setSelectedLocation("All India");
+    setSelectedLocation(ALL_STATES);
     setCurrentPage(1);
   };
 
@@ -130,6 +132,16 @@ function JobsPageContent({ opportunities, searchParams, basePage = 1 }: JobsPage
     setBookmarkedIds((prev) =>
       prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
     );
+  };
+
+  // The place shown: the one the search names ("Bihar Jobs"), else the one picked. Picking another place takes the
+  // named one out of the search box, so the two never disagree.
+  const place = shownPlace(searchQuery, selectedLocation, scopedJobs);
+  const showPlace = (next: string) => {
+    const intent = readSearch(searchQuery, scopedJobs);
+    if (intent.place) setSearchQuery(intent.words || intent.qualification ? intent.withoutPlace : "");
+    setSelectedLocation(next);
+    setCurrentPage(1);
   };
 
   // "Jobs by Category / State / Qualification" take the visitor to the control
@@ -185,15 +197,15 @@ function JobsPageContent({ opportunities, searchParams, basePage = 1 }: JobsPage
   }, [scopedJobs, searchQuery, selectedLocation, filters, sortBy, now]);
 
   // Nothing matched every word: offer the jobs that match most of them
-  // (still within the chosen location and filters) rather than a dead end.
+  // (still within the place, qualification and filters asked for) rather than a dead end.
   const closestJobs = useMemo(() => {
     if (filteredJobs.length > 0 || !searchQuery.trim()) return [];
-    return searchOpportunities(closestMatches(scopedJobs, searchQuery), "", selectedLocation, filters, sortBy, now);
+    return closestTo(scopedJobs, searchQuery, selectedLocation, filters, sortBy, now);
   }, [scopedJobs, filteredJobs, searchQuery, selectedLocation, filters, sortBy, now]);
   const showingClosest = closestJobs.length > 0;
   // No full match: the query as the site's own jobs spell it, when that finds something ("Did you mean …").
   const suggestion = useMemo(
-    () => (filteredJobs.length === 0 && searchQuery.trim() ? spellingSuggestion(scopedJobs, searchQuery) : null),
+    () => (filteredJobs.length === 0 && searchQuery.trim() ? searchSuggestion(scopedJobs, searchQuery) : null),
     [filteredJobs, searchQuery, scopedJobs],
   );
   const didYouMean = suggestion ? (
@@ -206,11 +218,17 @@ function JobsPageContent({ opportunities, searchParams, basePage = 1 }: JobsPage
     </span>
   ) : null;
   const shownJobs = showingClosest ? closestJobs : filteredJobs;
+  // One state shown: nationwide jobs for the same search are listed apart, and never counted as the state's.
+  const nationwideJobs = useMemo(
+    () => nationwideAlongside(scopedJobs, searchQuery, selectedLocation, filters, sortBy, now),
+    [scopedJobs, searchQuery, selectedLocation, filters, sortBy, now],
+  );
+  const onePlace = place !== ALL_STATES && place !== ALL_INDIA_JOBS;
 
   // SEO-1: the full list (no search, filter, place, body or other order) is the one whose pages have addresses,
   // /jobs and /jobs/page/n, in the same order. A search or filter's own pages stay in the browser (?page=n).
   const isFullList =
-    !searchQuery.trim() && isNationwide(selectedLocation) && !govScope && sortBy === "latest" &&
+    !searchQuery.trim() && isAllStates(selectedLocation) && !govScope && sortBy === "latest" &&
     Object.values(filters).every((v) => (Array.isArray(v) ? v.length === 0 : !v));
   // ?page=n wins (a search's page, or an older /jobs?page=n link); otherwise the address's own page on the full
   // list, and the first page of any search or filter chosen here.
@@ -237,11 +255,8 @@ function JobsPageContent({ opportunities, searchParams, basePage = 1 }: JobsPage
             setSearchQuery(q);
             setCurrentPage(1);
           }}
-          selectedLocation={selectedLocation}
-          setSelectedLocation={(loc) => {
-            setSelectedLocation(loc);
-            setCurrentPage(1);
-          }}
+          selectedLocation={place}
+          setSelectedLocation={showPlace}
           handleSearchSubmit={handleSearchSubmit}
           handlePopularChipClick={handlePopularChipClick}
           popularTerms={popularTerms}
@@ -265,8 +280,8 @@ function JobsPageContent({ opportunities, searchParams, basePage = 1 }: JobsPage
                 }}
                 handleResetFilters={handleResetFilters}
                 allJobs={scopedJobs}
-                location={selectedLocation}
-                onLocationChange={(loc) => { setSelectedLocation(loc); setCurrentPage(1); }}
+                location={place}
+                onLocationChange={showPlace}
               />
             </div>
 
@@ -334,10 +349,12 @@ function JobsPageContent({ opportunities, searchParams, basePage = 1 }: JobsPage
                   </div>
                   <div className="space-y-1 max-w-sm mx-auto">
                     <h3 className="text-base font-extrabold text-[#0F172A]">
-                      No Jobs Found Matching Your Criteria
+                      {onePlace ? `No ${place} jobs found` : "No Jobs Found Matching Your Criteria"}
                     </h3>
                     <p className="text-xs text-[#475569]">
-                      Try adjusting your filters, searching for alternate keywords, or clearing your active filters.
+                      {onePlace && nationwideJobs.length > 0
+                        ? `Nothing for ${place} matches this search right now. All India jobs are listed below.`
+                        : "Try adjusting your filters, searching for alternate keywords, or clearing your active filters."}
                       {didYouMean}
                     </p>
                   </div>
@@ -362,6 +379,39 @@ function JobsPageContent({ opportunities, searchParams, basePage = 1 }: JobsPage
                   hrefFor={isFullList ? jobsPageHref : undefined}
                   onNavigate={() => { scrollToResultsOnArrival = true; }}
                 />
+              )}
+
+              {onePlace && nationwideJobs.length > 0 && (
+                <section data-nationwide-jobs aria-labelledby="nationwide-jobs-heading" className="space-y-3.5 pt-4 border-t border-slate-200">
+                  <div>
+                    <h2 id="nationwide-jobs-heading" className="text-base font-extrabold text-[#0F172A]">
+                      All India jobs ({nationwideJobs.length})
+                    </h2>
+                    <p className="text-xs text-[#475569]">
+                      Nationwide recruitments, not {place} jobs. Check each notice for who can apply.
+                    </p>
+                  </div>
+                  <div className={viewMode === "card-grid" ? "grid grid-cols-1 sm:grid-cols-2 gap-3.5" : "space-y-3.5"}>
+                    {nationwideJobs.slice(0, NATIONWIDE_SHOWN).map((job) => (
+                      <MarketplaceJobCard
+                        key={job.id}
+                        job={job}
+                        isBookmarked={bookmarkedIds.includes(job.id)}
+                        onToggleBookmark={handleToggleBookmark}
+                      />
+                    ))}
+                  </div>
+                  {nationwideJobs.length > NATIONWIDE_SHOWN && (
+                    <Button
+                      onClick={() => { showPlace(ALL_INDIA_JOBS); scrollToResults(); }}
+                      variant="outline"
+                      size="sm"
+                      className="font-bold text-xs border-[#FED7AA] text-[#C2410C] hover:bg-[#FFF7ED] cursor-pointer"
+                    >
+                      See all {nationwideJobs.length} All India jobs
+                    </Button>
+                  )}
+                </section>
               )}
             </div>
 
@@ -398,8 +448,8 @@ function JobsPageContent({ opportunities, searchParams, basePage = 1 }: JobsPage
               }}
               handleResetFilters={handleResetFilters}
               allJobs={scopedJobs}
-              location={selectedLocation}
-              onLocationChange={(loc) => { setSelectedLocation(loc); setCurrentPage(1); }}
+              location={place}
+              onLocationChange={showPlace}
               className="border-none shadow-none p-0"
             />
 

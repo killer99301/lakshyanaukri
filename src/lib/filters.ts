@@ -9,6 +9,7 @@ import type {
   Opportunity,
   GovernmentRecruitment,
   FilterState,
+  Qualification,
 } from "@/types";
 import {
   getOpportunityApplicationStatus,
@@ -18,6 +19,9 @@ import {
   dayOf,
   indiaDay,
 } from "./lifecycle";
+import { ALL_INDIA_JOBS, ALL_STATES, jobPlace, placeChoice, placeInSearch, stateKey } from "./places";
+
+export { stateKey };
 
 // ─── Filter Counts ──────────────────────────────────────
 
@@ -315,57 +319,147 @@ export function spellingSuggestion(opportunities: Opportunity[], query: string):
   return textSearch(opportunities, suggestion).length > 0 ? suggestion : null;
 }
 
-// ─── Location Filter ────────────────────────────────────
+// ─── Place Filter ───────────────────────────────────────
+
+/** True for a job open across the country. A blank place is not nationwide: it is not known. */
+export function isNationwide(state: string): boolean {
+  return jobPlace(state).kind === "nationwide";
+}
 
 /**
- * Filter by a selected location string from the LocationPopover.
- * "All India" is the default and returns all opportunities.
- * Any other value filters to exact state match OR nationwide postings.
+ * The jobs that belong to a chosen place (the picker's value, or a link's ?location=):
+ *   - All States (also a blank, or "All India" as older links spell it): every job;
+ *   - All India jobs: nationwide recruitments only;
+ *   - a state or UT: that state's own jobs only. Nationwide jobs are listed apart (nationwideAlongside).
+ * A job whose place is not filled in is only under All States.
  */
 export function applyLocationFilter(
   opportunities: Opportunity[],
   selectedLocation: string
 ): Opportunity[] {
-  if (!selectedLocation || isNationwide(selectedLocation)) return opportunities;
-
-  const loc = stateKey(selectedLocation);
-  return opportunities.filter((opp) => isNationwide(opp.state ?? "") || stateKey(opp.state ?? "") === loc);
+  const choice = placeChoice(selectedLocation);
+  if (choice === ALL_STATES) return opportunities;
+  if (choice === ALL_INDIA_JOBS) return opportunities.filter((opp) => isNationwide(opp.state));
+  const wanted = stateKey(choice);
+  return opportunities.filter((opp) => {
+    const place = jobPlace(opp.state);
+    return place.kind === "states" && place.keys.includes(wanted);
+  });
 }
 
-/**
- * One spelling for a state or UT, so "Jammu and Kashmir" on a job matches
- * "Jammu & Kashmir" in the picker, and "Delhi" matches "Delhi NCR".
- */
-export function stateKey(name: string): string {
-  return name.toLowerCase().replace(/&/g, " and ").replace(/\bncr\b|\bnct of\b|\bnational capital territory of\b/g, " ").replace(/[^a-z0-9]+/g, " ").trim();
-}
-
-/** A job open across the country, shown whichever state is picked. */
-export function isNationwide(state: string): boolean {
-  return /^(all|pan)[\s-]*india$/i.test(state.trim()) || state.trim() === "";
-}
-
-/** How many jobs each state or UT has, by its stateKey. Nationwide jobs are counted separately. */
-export function stateCounts(opportunities: Opportunity[]): { byState: Map<string, number>; nationwide: number } {
+/** How many jobs each state or UT has (by its stateKey), how many are nationwide, and how many have no known place. */
+export function stateCounts(opportunities: Opportunity[]): { byState: Map<string, number>; nationwide: number; unknown: number } {
   const byState = new Map<string, number>();
-  let nationwide = 0;
+  let nationwide = 0, unknown = 0;
   for (const opp of opportunities) {
-    if (isNationwide(opp.state ?? "")) { nationwide++; continue; }
-    const key = stateKey(opp.state);
-    byState.set(key, (byState.get(key) ?? 0) + 1);
+    const place = jobPlace(opp.state);
+    if (place.kind === "nationwide") nationwide++;
+    else if (place.kind === "unknown") unknown++;
+    else for (const key of place.keys) byState.set(key, (byState.get(key) ?? 0) + 1);
   }
-  return { byState, nationwide };
+  return { byState, nationwide, unknown };
+}
+
+/** What picking a state shows, in words: its own jobs. All India jobs are never added to its number. */
+export function stateChoiceLine(place: string, own: number, nationwide: number): string {
+  const first = own === 0 ? `No ${place} jobs right now.` : `${own} ${place} job${own === 1 ? "" : "s"}.`;
+  return nationwide === 0 ? first : `${first} All India jobs are listed separately.`;
+}
+
+// ─── What a search asks for ─────────────────────────────
+
+// Words that mean a qualification. The longest is read first, so "post graduate" is never "graduate".
+const QUALIFICATION_WORDS: Array<[words: string, qualification: Qualification]> = ([
+  ["post graduate", "Post Graduate"], ["post graduation", "Post Graduate"], ["postgraduate", "Post Graduate"],
+  ["masters degree", "Post Graduate"], ["pg", "Post Graduate"],
+  ["graduate", "Graduate"], ["graduates", "Graduate"], ["graduation", "Graduate"], ["bachelor degree", "Graduate"],
+  ["bachelors degree", "Graduate"], ["degree", "Graduate"],
+  ["12th pass", "12th Pass"], ["12th", "12th Pass"], ["class 12", "12th Pass"], ["10 2", "12th Pass"],
+  ["inter pass", "12th Pass"], ["intermediate", "12th Pass"], ["hsc", "12th Pass"], ["twelfth", "12th Pass"],
+  ["10th pass", "10th Pass"], ["10th", "10th Pass"], ["class 10", "10th Pass"], ["matric pass", "10th Pass"],
+  ["matric", "10th Pass"], ["matriculation", "10th Pass"], ["sslc", "10th Pass"], ["tenth", "10th Pass"],
+  ["diploma", "Diploma"], ["iti", "ITI"],
+] as Array<[string, Qualification]>).sort((a, b) => b[0].length - a[0].length);
+// "Under graduate" is not a graduate job, and ITI Limited is a company.
+const NOT_A_QUALIFICATION = / (under graduate|under graduates|under graduation|non graduate|iti limited|iti ltd) /g;
+
+// Words that add nothing once a place or a qualification has been read: "bihar state jobs", "12th pass candidates".
+const INTENT_FILLER = new Set(["state", "states", "wise", "all", "only", "candidate", "candidates", "pass", "passed", "based"]);
+
+export interface SearchIntent {
+  /** The place the search names, as the picker spells it, or null. */
+  place: string | null;
+  /** The search without the words that named the place: what stays in the box when another place is picked. */
+  withoutPlace: string;
+  qualification: Qualification | null;
+  /** What is left to look for in the jobs' text. */
+  words: string;
+}
+
+function qualificationInSearch(query: string): { qualification: Qualification; rest: string } | null {
+  const text = searchText(query);
+  const visible = text.replace(NOT_A_QUALIFICATION, (m) => ` ${"#".repeat(m.length - 2)} `);
+  for (const [words, qualification] of QUALIFICATION_WORDS) {
+    const at = visible.indexOf(` ${words} `);
+    if (at >= 0) return { qualification, rest: `${text.slice(0, at)} ${text.slice(at + words.length + 2)}`.trim() };
+  }
+  return null;
+}
+
+/** What is still to be looked for, once the place and qualification are read; general words are dropped. */
+function wordsLeft(rest: string): string {
+  const words = searchText(rest).trim().split(" ").filter((w) => w && !SEARCH_FILLER.has(w) && !INTENT_FILLER.has(w));
+  // "Graduate level jobs" is every graduate job; "uksssc graduate level" keeps the word, which names the exam.
+  return words.length === 1 && words[0] === "level" ? "" : words.join(" ");
+}
+
+function ofIntent(opportunities: Opportunity[], intent: SearchIntent): Opportunity[] {
+  const placed = intent.place ? applyLocationFilter(opportunities, intent.place) : opportunities;
+  return intent.qualification ? placed.filter((opp) => opp.qualification === intent.qualification) : placed;
+}
+
+/** True when the typed words are, in order, part of this job's title or of its body's name. */
+function isNamed(opp: Opportunity, words: string[]): boolean {
+  const phrase = ` ${words.join(" ")} `;
+  return [opp.title, opp.organizationName].some((name) =>
+    ` ${searchText(name ?? "").trim().split(" ").filter((w) => !SEARCH_FILLER.has(w)).join(" ")} `.includes(phrase));
 }
 
 /**
- * What picking a state shows, in words: its own jobs plus the ones open to all
- * of India. A visitor who clicks "Bihar 3" and gets 24 results sees why.
+ * Reads a search as a place, a qualification and other words: "Bihar graduate jobs" is Bihar, Graduate.
+ * Each is matched on the job's own field, never on the word appearing somewhere in its text.
+ *
+ * A name is not a place: "Bank of Maharashtra" recruits across India. When the words typed are part of the title
+ * or body of a job outside the place or qualification read from them, the whole search is taken as plain words.
  */
-export function stateChoiceLine(place: string, own: number, nationwide: number): string {
-  const jobs = (n: number) => `${n} job${n === 1 ? "" : "s"}`;
-  if (nationwide === 0) return `${jobs(own)} in ${place}`;
-  if (own === 0) return `No ${place} jobs right now, so you see the ${jobs(nationwide)} open to all of India`;
-  return `${own} ${place} job${own === 1 ? "" : "s"} + ${nationwide} open to all of India = ${jobs(own + nationwide)}`;
+export function readSearch(query: string, opportunities: Opportunity[]): SearchIntent {
+  const plain: SearchIntent = { place: null, withoutPlace: query, qualification: null, words: query };
+  if (!query.trim()) return plain;
+  let placed = placeInSearch(query);
+  const read = (): SearchIntent => {
+    const left = placed?.rest ?? query;
+    const studied = qualificationInSearch(left);
+    if (!placed && !studied) return plain;
+    return { place: placed?.place ?? null, withoutPlace: left, qualification: studied?.qualification ?? null, words: wordsLeft(studied?.rest ?? left) };
+  };
+  let intent = read();
+  if (placed?.code && intent.words) { placed = null; intent = read(); }
+  if (intent === plain || !intent.words) return intent;
+  const typed = searchWords(query);
+  const inside = new Set(ofIntent(opportunities, intent));
+  return opportunities.some((opp) => !inside.has(opp) && isNamed(opp, typed)) ? plain : intent;
+}
+
+/** The place a search shows: the one it names, else the one picked. One setting, never two that disagree. */
+export function shownPlace(query: string, selectedLocation: string, opportunities: Opportunity[]): string {
+  return readSearch(query, opportunities).place ?? placeChoice(selectedLocation);
+}
+
+/** The jobs a typed search finds, for links and chips that show only searches that lead somewhere. */
+export function findJobs(opportunities: Opportunity[], query: string): Opportunity[] {
+  const intent = readSearch(query, opportunities);
+  const inside = ofIntent(opportunities, intent);
+  return intent.words.trim() ? textSearch(inside, intent.words) : inside;
 }
 
 // ─── Filter Application ─────────────────────────────────
@@ -514,9 +608,29 @@ export function sortOpportunities(
 
 // ─── Composite Search Entry Point ───────────────────────
 
+function runSearch(
+  opportunities: Opportunity[], intent: SearchIntent, place: string, filters: FilterState, sortBy: SortOption, now: Date,
+): Opportunity[] {
+  // 1. Place, then the qualification and the words of the search
+  let result = ofIntent(applyLocationFilter(opportunities, place), { ...intent, place: null });
+  if (intent.words.trim()) result = textSearch(result, intent.words);
+
+  // 2. Sidebar filters (the search is already applied: pass it empty), then the order
+  result = sortOpportunities(applyFilters(result, { ...filters, searchQuery: "" }, now), sortBy, now);
+
+  // 3. With a search and the usual "Latest" order, the best matches come first (an exact title, body or notice
+  // number before an all-words match, a synonym or a typo); jobs that match equally keep the latest-first order.
+  // A sort the visitor chose themselves (closing soon, vacancies) is kept as chosen.
+  if (intent.words.trim() && sortBy === "latest") {
+    const scores = new Map(result.map((opp) => [opp, searchScore(opp, intent.words)] as const));
+    result = [...result].sort((a, b) => scores.get(b)! - scores.get(a)!);
+  }
+  return result;
+}
+
 /**
- * Single entry point for the Jobs marketplace search pipeline.
- * Chain: textSearch → locationFilter → sidebarFilters → sort
+ * Single entry point for the Jobs marketplace search pipeline: what the search asks for (place, qualification,
+ * words) → place → sidebar filters → sort. A place named in the search wins over the picked one.
  *
  * The `now` parameter is passed explicitly so this function is pure
  * and testable without mocking Date.
@@ -529,32 +643,41 @@ export function searchOpportunities(
   sortBy: SortOption,
   now: Date
 ): Opportunity[] {
-  let result = opportunities;
+  const intent = readSearch(query, opportunities);
+  return runSearch(opportunities, intent, intent.place ?? selectedLocation, filters, sortBy, now);
+}
 
-  // 1. Text search
-  if (query.trim()) {
-    result = textSearch(result, query);
-  }
+/**
+ * While one state is shown: the nationwide jobs for the same words, qualification and filters, to list apart
+ * under a heading of their own. None for All States and All India jobs, which already include them.
+ */
+export function nationwideAlongside(
+  opportunities: Opportunity[], query: string, selectedLocation: string, filters: FilterState, sortBy: SortOption, now: Date,
+): Opportunity[] {
+  const intent = readSearch(query, opportunities);
+  const place = intent.place ?? placeChoice(selectedLocation);
+  if (place === ALL_STATES || place === ALL_INDIA_JOBS) return [];
+  return runSearch(opportunities, intent, ALL_INDIA_JOBS, filters, sortBy, now);
+}
 
-  // 2. Location filter (LocationPopover selection)
-  result = applyLocationFilter(result, selectedLocation);
+/**
+ * When a search finds nothing: the jobs matching the most of its words, still within the place, qualification and
+ * filters it asks for. A search for Rajasthan police never falls back to another state's police.
+ */
+export function closestJobs(
+  opportunities: Opportunity[], query: string, selectedLocation: string, filters: FilterState, sortBy: SortOption, now: Date,
+): Opportunity[] {
+  const intent = readSearch(query, opportunities);
+  const near = closestMatches(ofIntent(opportunities, intent), intent.words);
+  return runSearch(near, { ...intent, qualification: null, words: "" }, intent.place ?? selectedLocation, filters, sortBy, now);
+}
 
-  // 3. Sidebar filters
-  result = applyFilters(result, { ...filters, searchQuery: "" }, now);
-  // Note: searchQuery already applied above — pass empty to avoid double-search
-
-  // 4. Sort
-  result = sortOpportunities(result, sortBy, now);
-
-  // 5. With a search and the usual "Latest" order, the best matches come first (an exact title, body or notice
-  // number before an all-words match, a synonym or a typo); jobs that match equally keep the latest-first order.
-  // A sort the visitor chose themselves (closing soon, vacancies) is kept as chosen.
-  if (query.trim() && sortBy === "latest") {
-    const scores = new Map(result.map((opp) => [opp, searchScore(opp, query)] as const));
-    result = [...result].sort((a, b) => scores.get(b)! - scores.get(a)!);
-  }
-
-  return result;
+/** spellingSuggestion for a search that may name a place or qualification: only its other words are respelled. */
+export function searchSuggestion(opportunities: Opportunity[], query: string): string | null {
+  const intent = readSearch(query, opportunities);
+  if (!intent.place && !intent.qualification) return spellingSuggestion(opportunities, query);
+  const better = intent.words ? spellingSuggestion(ofIntent(opportunities, intent), intent.words) : null;
+  return better && [intent.place, intent.qualification, better].filter(Boolean).join(" ");
 }
 
 // ─── Default Filter State ───────────────────────────────
@@ -619,7 +742,7 @@ export function jobsUrlState(params: { get(name: string): string | null }): Jobs
   const scope = (params.get("govType") ?? "").toLowerCase();
   const govScope = scope === "central" || scope === "state" || scope === "psu" ? scope : null;
 
-  return { query: params.get("q") || "", location: params.get("location") || "All India", filters, govScope };
+  return { query: params.get("q") || "", location: placeChoice(params.get("location") || params.get("state")), filters, govScope };
 }
 
 /** How many jobs a /jobs?… link shows. Null for any other link (including plain /jobs). */

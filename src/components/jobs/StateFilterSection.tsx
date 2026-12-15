@@ -9,16 +9,15 @@
 // jobs, with how many, so it stays short; "Show all states & UTs" opens the
 // full list, and a search box narrows it. Choosing a state is the same choice
 // as the location box beside the search bar: one setting, never two that
-// disagree. Jobs open to all of India are shown whichever state is chosen.
+// disagree. A state shows its own jobs only; nationwide jobs are a choice of
+// their own, and are listed apart below a state's results.
 
 import React, { useMemo, useState } from "react";
 import { ChevronDown, ChevronUp, Search } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { isNationwide, stateChoiceLine, stateCounts, stateKey } from "@/lib/filters";
-import { INDIAN_STATES, REGIONS_AND_UTS } from "@/components/jobs/LocationPopover";
+import { stateChoiceLine, stateCounts, stateKey } from "@/lib/filters";
+import { ALL_INDIA_JOBS, ALL_PLACES, ALL_STATES, placeChoice } from "@/lib/places";
 import type { Opportunity } from "@/types";
-
-const ALL_PLACES = [...INDIAN_STATES, ...REGIONS_AND_UTS];
 
 export function StateFilterSection({
   allJobs,
@@ -35,7 +34,8 @@ export function StateFilterSection({
 
   const { byState, nationwide } = useMemo(() => stateCounts(allJobs), [allJobs]);
   const count = (place: string) => byState.get(stateKey(place)) ?? 0;
-  const chosen = isNationwide(location) ? "" : stateKey(location);
+  const choice = placeChoice(location);
+  const chosen = choice === ALL_STATES || choice === ALL_INDIA_JOBS ? "" : stateKey(choice);
 
   const withJobs = ALL_PLACES.filter((p) => count(p) > 0).sort((a, b) => count(b) - count(a) || a.localeCompare(b));
   const q = query.trim().toLowerCase();
@@ -99,7 +99,8 @@ export function StateFilterSection({
             />
           </label>
 
-          {!q && row("All India (every state)", "All India", allJobs.length, chosen === "")}
+          {!q && row(ALL_STATES, ALL_STATES, allJobs.length, choice === ALL_STATES)}
+          {!q && row(ALL_INDIA_JOBS, ALL_INDIA_JOBS, nationwide, choice === ALL_INDIA_JOBS)}
           {shown.map((place) => row(place, place, count(place), stateKey(place) === chosen))}
           {q && shown.length === 0 && <p className="text-[11px] text-slate-400 px-1">No state or UT matches “{query}”.</p>}
 
@@ -113,13 +114,9 @@ export function StateFilterSection({
               {showAll ? "Show only states with jobs" : `Show all ${ALL_PLACES.length} states & UTs`}
             </button>
           )}
-          {chosen ? (
+          {chosen && (
             <p data-state-breakdown className="text-[11px] font-semibold text-[#9A3412] bg-[#FFF7ED] border border-[#FED7AA] rounded-md leading-relaxed px-2 py-1">
               {stateChoiceLine(ALL_PLACES.find((p) => stateKey(p) === chosen) ?? location, count(location), nationwide)}
-            </p>
-          ) : nationwide > 0 && (
-            <p className="text-[10.5px] text-slate-400 leading-relaxed px-1">
-              {nationwide} job{nationwide === 1 ? " is" : "s are"} open to all of India and {nationwide === 1 ? "shows" : "show"} whichever state you choose.
             </p>
           )}
         </div>

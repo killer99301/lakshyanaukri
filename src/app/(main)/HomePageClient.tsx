@@ -44,7 +44,8 @@ import {
   HOW_IT_HELPS_STEPS,
 } from "@/data/homepage";
 
-import { sortOpportunities, textSearch } from "@/lib/filters";
+import { sortOpportunities, findJobs } from "@/lib/filters";
+import { ALL_STATES, isAllStates } from "@/lib/places";
 import { homeOpportunities } from "@/lib/home-priorities";
 import { useIndiaToday } from "@/lib/india-today";
 import { noonInIndia } from "@/lib/lifecycle";
@@ -60,7 +61,7 @@ interface HomePageClientProps {
 export default function HomePageClient({ opportunities, lifecycleLinks, importantNow = [] }: HomePageClientProps) {
   const router = useRouter();
   const [searchQuery, setSearchQuery] = useState("");
-  const [selectedLocation, setSelectedLocation] = useState("All India");
+  const [selectedLocation, setSelectedLocation] = useState(ALL_STATES);
 
   // Newest additions lead the page; search chips are offered only if they find something.
   // Today in India: the page's own date while it is drawn and hydrated, then the visitor's current India date.
@@ -69,14 +70,18 @@ export default function HomePageClient({ opportunities, lifecycleLinks, importan
   // Notices taking applications lead; closed ones are listed apart.
   const priorities = useMemo(() => homeOpportunities(opportunities, noonInIndia(today)), [opportunities, today]);
   const popularSearches = useMemo(
-    () => [...POPULAR_SEARCHES, "SSC CHSL", "Graduate"].filter((term) => textSearch(opportunities, term).length > 0).slice(0, 7),
+    () => [...POPULAR_SEARCHES, "SSC CHSL", "Graduate"].filter((term) => findJobs(opportunities, term).length > 0).slice(0, 7),
     [opportunities],
   );
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    // "All India" is how this site's links have always said "every state" (see placeChoice); it stays so.
+    const location = isAllStates(selectedLocation) ? "All India" : selectedLocation;
     if (searchQuery.trim()) {
-      router.push(`/jobs?q=${encodeURIComponent(searchQuery)}&location=${encodeURIComponent(selectedLocation)}`);
+      router.push(`/jobs?q=${encodeURIComponent(searchQuery)}&location=${encodeURIComponent(location)}`);
+    } else if (!isAllStates(selectedLocation)) {
+      router.push(`/jobs?location=${encodeURIComponent(location)}`);
     } else {
       router.push("/jobs");
     }
