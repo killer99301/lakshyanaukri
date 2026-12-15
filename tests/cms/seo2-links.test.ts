@@ -47,16 +47,22 @@ check("7 a changed title shows at once", rankRelatedJobs(jobs.find((o) => o.slug
 check("8 a closed job gives its places to open ones", !rankRelatedJobs(jobs[0], jobs.map((o) => (o.slug === "psu-1" ? job("psu-1", { open: false }) : o)), 4, NOW).some((o) => o.slug === "psu-1"));
 check("9 one job or none is fine", relatedJobsPlan([jobs[0]], 4, NOW).get("psu-0")!.length === 0 && relatedJobsPlan([], 4, NOW).size === 0);
 
+const oneOrg = Array.from({ length: 69 }, (_, i) => job(`one-${String(i).padStart(2, "0")}`, { org: "one", open: i % 8 !== 0 }));
+const perJob = new Map<string, number>();
+for (const row of relatedJobsPlan(oneOrg, 4, NOW).values()) for (const o of row) perJob.set(o.slug, (perJob.get(o.slug) ?? 0) + 1);
+const openCounts = oneOrg.filter(isOpen).map((o) => perJob.get(o.slug) ?? 0);
+check("10 one organisation with many jobs: every open one is still linked, none hogs the links", Math.min(...openCounts) >= MIN_RELATED_LINKS && Math.max(...openCounts) <= 8, [Math.min(...openCounts), Math.max(...openCounts)]);
+
 console.log("SEO-2 header, footer and canonicals");
 const navLinks = MAIN_NAV_ITEMS.flatMap((i) => [i.href, ...(i.items ?? []).map((s) => s.href)]);
 const footer = readFileSync("src/components/layout/Footer.tsx", "utf8");
 const exams = readFileSync("src/app/(main)/exams/page.tsx", "utf8");
-check("10 the header links no filtered job list", !navLinks.some((h) => h.startsWith("/jobs?")), navLinks);
-check("11 the footer links no filtered job list, and links /jobs", !footer.includes("/jobs?") && footer.includes('href="/jobs"'));
+check("11 the header links no filtered job list", !navLinks.some((h) => h.startsWith("/jobs?")), navLinks);
+check("12 the footer links no filtered job list, and links /jobs", !footer.includes("/jobs?") && footer.includes('href="/jobs"'));
 const anchors = [...new Set([...navLinks, ...[...footer.matchAll(/href="([^"]+)"/g)].map((m) => m[1])].filter((h) => h.startsWith("/exams#")).map((h) => h.slice(7)))];
-check("12 each category link lands on its card in the exams directory", anchors.length === 3 && exams.includes("id={cat.id}") && anchors.every((a) => exams.includes(`id: "${a}"`)), anchors);
+check("13 each category link lands on its card in the exams directory", anchors.length === 3 && exams.includes("id={cat.id}") && anchors.every((a) => exams.includes(`id: "${a}"`)), anchors);
 for (const p of ["exams", "eligibility", "results", "admit-cards", "answer-keys", "companies", "privacy", "terms"])
-  check(`13 /${p} names its own address`, readFileSync(`src/app/(main)/${p}/page.tsx`, "utf8").includes(`alternates: { canonical: "/${p}" }`));
+  check(`14 /${p} names its own address`, readFileSync(`src/app/(main)/${p}/page.tsx`, "utf8").includes(`alternates: { canonical: "/${p}" }`));
 
 console.log(failed ? `\n${failed} FAILED` : "\nALL PASS");
 process.exit(failed ? 1 : 0);

@@ -74,7 +74,7 @@ function sameGovType(a: Opportunity, b: Opportunity): boolean {
 /**
  * Every job page's "Similar Opportunities" links, worked out together (SEO-2, Dec 2026). Ranking each page on its own
  * gave a few jobs about 20 links and five open jobs none at all. Now:
- *   1. a page first links up to two jobs of the same organisation (open ones first);
+ *   1. a page first links up to two jobs of the same organisation (open ones first, then the least linked);
  *   2. its other links go to open related jobs, always to the one linked least so far;
  *   3. an open job still short of MIN_RELATED_LINKS is linked from pages of the same kind of body (central, state, PSU);
  *   4. places left over go to other related jobs, as before.
@@ -121,7 +121,12 @@ export function relatedJobsPlan(all: Opportunity[], limit: number, now: Date): M
   };
   const weak = (page: Opportunity, o: Opportunity) => (sameGovType(page, o) ? 1 : 0);
 
-  for (const page of jobs) for (const o of ranked(page, 4).slice(0, Math.min(2, limit))) add(page, o);
+  for (const page of jobs) {
+    const sameOrg = jobs.filter((o) => o.slug !== page.slug && !!o.organizationId && o.organizationId === page.organizationId)
+      .sort((a, b) => Number(isOpen.has(b.slug)) - Number(isOpen.has(a.slug)) || inbound.get(a.slug)! - inbound.get(b.slug)!
+        || relation(page, b) - relation(page, a) || rank.get(a.slug)! - rank.get(b.slug)!);
+    for (const o of sameOrg.slice(0, Math.min(2, limit))) add(page, o);
+  }
   share(relation, MIN_RELATED_LINKS);
   share(weak, MIN_RELATED_LINKS);
   share(relation, Infinity);
