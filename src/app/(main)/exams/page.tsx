@@ -7,6 +7,7 @@ import { getFilterCounts } from "@/lib/filters";
 import { getAllVerifiedOpportunitiesWithCMS } from "@/lib/repository";
 
 export const metadata = {
+  alternates: { canonical: "/exams" },
   title: "Competitive Exams Directory 2026",
   description: "Explore complete exam patterns, syllabi, exam calendars, and eligibility criteria for UPSC CSE, SSC CGL, RRB NTPC, IBPS PO, and State PSCs.",
 };
@@ -84,7 +85,7 @@ export default async function ExamsDirectoryPage() {
         {/* Exam Categories Grid */}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {examCategories.map((cat) => (
-            <Link key={cat.id} href={`/jobs?category=${cat.id}`} className="block group">
+            <Link key={cat.id} id={cat.id} href={`/jobs?category=${cat.id}`} className="block group scroll-mt-24">
               <CardHover>
                 <div className="bg-white border border-[#E2E8F0] rounded-2xl p-5 shadow-2xs space-y-3 h-full flex flex-col justify-between">
                   <div className="space-y-2">

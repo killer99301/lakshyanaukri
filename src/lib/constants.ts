@@ -12,10 +12,10 @@ export const MAIN_NAV_ITEMS: NavItem[] = [
     items: [
       { title: "All Jobs", href: "/jobs", description: "Browse all active career opportunities" },
       { title: "Eligibility Finder", href: "/eligibility", description: "Check your age and basic qualification against every open job" },
-      { title: "Government Jobs", href: "/jobs?category=government", description: "Central & State government recruitments" },
-      { title: "State PSC Jobs", href: "/jobs?category=state-psc", description: "State public service commission exams" },
-      { title: "Banking Jobs", href: "/jobs?category=banking", description: "IBPS, SBI, RBI recruitment notices" },
-      { title: "Railway Jobs", href: "/jobs?category=railway", description: "RRB NTPC, Group D, ALP vacancies" },
+      { title: "Government Jobs", href: "/jobs", description: "Central & State government recruitments" },
+      { title: "State PSC Jobs", href: "/exams#state-psc", description: "State public service commission exams" },
+      { title: "Banking Jobs", href: "/exams#banking", description: "IBPS, SBI, RBI recruitment notices" },
+      { title: "Railway Jobs", href: "/exams#railway", description: "RRB NTPC, Group D, ALP vacancies" },
     ],
   },
   {

@@ -30,22 +30,22 @@ export const Footer: React.FC = () => {
             </h3>
             <ul className="space-y-2 text-xs sm:text-sm">
               <li>
-                <Link href="/jobs?category=government" className="hover:text-[#EA580C] transition-colors">
+                <Link href="/jobs" className="hover:text-[#EA580C] transition-colors">
                   Government Jobs
                 </Link>
               </li>
               <li>
-                <Link href="/jobs?category=state-psc" className="hover:text-[#EA580C] transition-colors">
+                <Link href="/exams#state-psc" className="hover:text-[#EA580C] transition-colors">
                   State PSC Jobs
                 </Link>
               </li>
               <li>
-                <Link href="/jobs?category=banking" className="hover:text-[#EA580C] transition-colors">
+                <Link href="/exams#banking" className="hover:text-[#EA580C] transition-colors">
                   Banking & Finance
                 </Link>
               </li>
               <li>
-                <Link href="/jobs?category=railway" className="hover:text-[#EA580C] transition-colors">
+                <Link href="/exams#railway" className="hover:text-[#EA580C] transition-colors">
                   Railway Recruitments
                 </Link>
               </li>

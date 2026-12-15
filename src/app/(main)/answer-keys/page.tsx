@@ -12,6 +12,7 @@ import { buildFeed } from "@/lib/updates-feed";
 import { PreviousUpdates } from "@/components/updates/PreviousUpdates";
 
 export const metadata = {
+  alternates: { canonical: "/answer-keys" },
   title: "Answer Keys & Response Sheets 2026",
   description:
     "Answer keys and candidate response sheets for competitive exams, with source links.",

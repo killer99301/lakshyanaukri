@@ -12,6 +12,7 @@ import { buildFeed } from "@/lib/updates-feed";
 import { PreviousUpdates } from "@/components/updates/PreviousUpdates";
 
 export const metadata = {
+  alternates: { canonical: "/results" },
   title: "Exam Results & Cutoff Marks 2026",
   description:
     "Exam results, merit lists, scorecards and cut-off marks for UPSC, SSC, Banking, Railway and State PSC exams, with links to the official result pages. Always confirm details on the recruiting organisation's official website.",

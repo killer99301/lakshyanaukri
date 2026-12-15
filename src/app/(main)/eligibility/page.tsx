@@ -7,6 +7,7 @@ import type { CmsRecruitmentPost } from "@/types/recruitment-record";
 import EligibilityFinderClient from "./EligibilityFinderClient";
 
 export const metadata: Metadata = {
+  alternates: { canonical: "/eligibility" },
   title: "Eligibility Finder: Open Jobs That Fit Your Age and Qualification",
   description:
     "Enter your date of birth, category and qualification to see which open government jobs fit your age and basic qualification, checked against each notice's age limit and cut-off date. Other conditions are as per each official notification.",

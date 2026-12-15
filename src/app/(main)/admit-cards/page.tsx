@@ -12,6 +12,7 @@ import { buildFeed } from "@/lib/updates-feed";
 import { PreviousUpdates } from "@/components/updates/PreviousUpdates";
 
 export const metadata = {
+  alternates: { canonical: "/admit-cards" },
   title: "Admit Cards & Hall Tickets 2026",
   description:
     "Admit cards, hall tickets and call letters for UPSC, SSC, Banking, Railway and State PSC examinations, with download links.",
