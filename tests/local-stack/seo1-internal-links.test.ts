@@ -25,7 +25,7 @@ expectChecks(S.B, ["B1 /jobs links its 10 jobs and page 2 as plain <a href>", "B
   "B6 the NTPC, SBI and UPSC jobs are each reachable"]);
 expectChecks(S.C, ["C1 pages 2 to the last are built in advance", "C2 each page's canonical is itself", "C3 /jobs/page/1 and /jobs/page are sent to /jobs permanently",
   "C4 bad numbers and pages past the end are not found"]);
-expectChecks(S.D, ["D1 the NTPC job's related links start with the other NTPC job", "D2 the SBI Data Scientist job is related to the other SBI jobs first",
+expectChecks(S.D, ["D1 the NTPC job's related links start with the other NTPC job", "D2 the SBI Data Scientist job is related to the SBI Security job, not the engineer's",
   "D3 never the job itself, never a draft or taken-down job", "D4 the job page's HTML has the related links"]);
 expectChecks(S.E, ["E1 a job published now is linked from the list at once", "E2 a new last page appears when the list grows past a page"]);
 expectChecks(S.F, ["F1 the job page keeps its title and canonical", "F2 /jobs keeps its canonical", "F3 the sitemap lists the same job pages and no list pages"]);
@@ -77,13 +77,13 @@ expectChecks(S.F, ["F1 the job page keeps its title and canonical", "F2 /jobs ke
 
   const NTPC: [string, string] = ["test-ntpc", "TEST NTPC Limited"], SBI: [string, string] = ["test-sbi", "TEST State Bank of India"];
   const UPSC: [string, string] = ["test-upsc", "TEST Union Public Service Commission"];
-  const ntpc1 = await makeJob(NTPC, "TEST NTPC Recruitment 2097 – Experienced Professionals in Finance (Advt. No. 18/97)");
+  const ntpc1 = await makeJob(NTPC, "TEST NTPC Recruitment 2097 – Assistant Officer (Environment) (Advt. No. 18/97)");
   const ntpc2 = await makeJob(NTPC, "TEST NTPC Recruitment 2097 – Assistant Officer (Safety)");
   const sbiSec = await makeJob(SBI, "TEST SBI Specialist Cadre Officer Recruitment 2097 – Manager (Security)");
   const sbiDs = await makeJob(SBI, "TEST SBI Specialist Cadre Officer Recruitment 2097 – Data Scientist");
   const sbiFire = await makeJob(SBI, "TEST SBI Assistant Manager Engineer (Fire) Recruitment 2097");
   const upsc13 = await makeJob(UPSC, "TEST UPSC Recruitment 2097 (Advt. No. 13/2097) – Dental Surgeon");
-  const upsc14 = await makeJob(UPSC, "TEST UPSC Recruitment 2097 (Advt. No. 14/2097) – Specialist Grade-III");
+  const upsc14 = await makeJob(UPSC, "TEST UPSC Recruitment 2097 (Advt. No. 14/2097) – Specialist Grade-III (Microbiology)");
   for (let i = 1; i <= 14; i++) await makeJob([`test-board-${i % 5}`, `TEST Recruitment Board ${i % 5}`], `TEST Board ${i % 5} Clerk Recruitment 2097 No ${i}`);
   const draft = await makeJob(SBI, "TEST SBI PRIVATE DRAFT never published", { publish: false });
   const gone = await makeJob(UPSC, "TEST UPSC taken down job 2097");
@@ -154,9 +154,9 @@ expectChecks(S.F, ["F1 the job page keeps its title and canonical", "F2 /jobs ke
   section(S.D);
   const byslug = async (s: string) => (await repo.getBySlug(s))!;
   const relNtpc = await repo.getRelated(await byslug(ntpc1.slug), 4);
-  check("D1 the NTPC job's related links start with the other NTPC job", relNtpc[0]?.slug === ntpc2.slug && relNtpc.length === 4, relNtpc.map((o) => o.slug));
+  check("D1 the NTPC job's related links start with the other NTPC job", relNtpc[0]?.slug === ntpc2.slug, relNtpc.map((o) => o.slug));
   const relDs = (await repo.getRelated(await byslug(sbiDs.slug), 4)).map((o) => o.slug);
-  check("D2 the SBI Data Scientist job is related to the other SBI jobs first", new Set(relDs.slice(0, 2)).size === 2 && [sbiSec.slug, sbiFire.slug].every((s) => relDs.slice(0, 2).includes(s)), relDs);
+  check("D2 the SBI Data Scientist job is related to the SBI Security job, not the engineer's", relDs[0] === sbiSec.slug && !relDs.includes(sbiFire.slug), relDs);
   let clean = true;
   for (const o of all) {
     const rel = (await repo.getRelated(o, 4)).map((r) => r.slug);

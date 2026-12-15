@@ -173,7 +173,7 @@ export function getInternships(): Internship[] {
 }
 
 /**
- * Jobs related to the given one (shared out so every open job is linked; see relatedJobsPlan), for the job page's
+ * Jobs related to the given one (only genuinely similar ones; see relatedJobsPlan), for the job page's
  * "Similar Opportunities" links. Excludes the given job. Published jobs and verified static records only.
  *
  * SEO-1: it used to read the static records only, which hold no government job, so those links were always
