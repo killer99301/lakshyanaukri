@@ -1,5 +1,6 @@
 {
   "framework": "nextjs",
+  "regions": ["sin1"],
   "ignoreCommand": "sh scripts/vercel-ignore.sh",
   "crons": [
     {
