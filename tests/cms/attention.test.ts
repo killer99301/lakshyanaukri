@@ -259,6 +259,8 @@ test("AT17 the city slip and the admit card are asked for separately; a slip nev
   for (const card of [admitCard, link("ADMIT_CARD", "City slip and admit card"), link("ADMIT_CARD", "Phase-I Call Letter")]) assert.deepEqual(found(exam([card])), []);
   // A notice about both is neither.
   assert.deepEqual(found(exam([link("EXAM_NOTICE", "Exam city and Admission Certificate information")])), [["SOON", CARD], ["SOON", CITY]]);
+  // The public page shows this one as "Exam city", so it is no admit card here either.
+  assert.match(attentionFor(exam([link("ADMIT_CARD", "Exam city (this is not the admit card)")]), TODAY)[0].message, /The city slip link is there, but there is no admit card link/);
   // From 3 days before only the admit card counts; interviews and document checks have no slip; a tentative date brings no warning.
   assert.deepEqual(found(exam([]), "2026-10-15"), [["NOW", CARD]]);
   assert.deepEqual(found(exam([], { name: "Document Verification & Interview" })), [["SOON", CARD]]);

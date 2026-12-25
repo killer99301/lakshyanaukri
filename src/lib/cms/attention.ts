@@ -23,6 +23,7 @@ import type { CmsRecruitmentLink, RecruitmentRecord } from "@/types/recruitment-
 import type { ExamStage } from "@/types";
 import { formatDate } from "@/lib/utils";
 import { isSelectionStage } from "@/lib/exam-stage-kind";
+import { purposeOfLink } from "@/lib/link-purpose";
 
 export type AttentionLevel = "NOW" | "SOON" | "WATCH" | "CHECK";
 
@@ -106,9 +107,12 @@ const SAYS_CARD = /admit|call[\s_-]*letter|hall[\s_-]*ticket|admission[\s_-]*cer
 /**
  * An exam city slip, which is not an admit card. There is no link type for it, so it is saved as an exam notice, as
  * "other" or as an admit card; its address or its label says which it is. One naming both is left as its type says.
+ * What the public page calls "Exam city" (link-purpose.ts) is one here too, so "exam city, not the admit card" never
+ * counts as the admit card.
  */
 function isCitySlip(link: Pick<CmsRecruitmentLink, "type" | "label" | "url">): boolean {
   if (link.type !== "ADMIT_CARD" && link.type !== "EXAM_NOTICE" && link.type !== "OTHER") return false;
+  if (purposeOfLink(link) === "EXAM_CITY") return true;
   return [link.url.replace(/%20|\+/g, " "), link.label].some((text) => SAYS_CITY.test(text) && !SAYS_CARD.test(text));
 }
 
