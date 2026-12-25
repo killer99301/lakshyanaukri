@@ -9,7 +9,9 @@
 // filled in. What a line says but the job's fields cannot hold faithfully (a
 // fee for women, a PwBD fee apart from SC/ST, ages by category, an
 // eligibility line naming no post) is said for the editor, never widened or
-// dropped. Two lines that disagree give nothing, and both are said.
+// dropped. Two lines that disagree give nothing, and both are said. A line of
+// which only a part is read has the rest of it said; a line no reader takes at
+// all is said by unread-lines.ts, once every reader has run.
 //
 // G3: a pasted article's table rows ("Label<TAB>value", "| Label | value |"),
 // labels with their value on the next line, and fee tables are read as
@@ -23,7 +25,11 @@ import { labelledFromPairs, pairsOf, readArticle } from "@/lib/cms/importer/past
 import { readFeeLines } from "@/lib/cms/importer/fee-table";
 
 export interface LabelledValue { fieldPath: string; value: unknown; quote: string; doubt?: string; notes?: string[] }
-export interface LabelledReading { values: LabelledValue[]; refused: Array<{ fieldPath: string; reason: string }> }
+export interface LabelledReading {
+  values: LabelledValue[]; refused: Array<{ fieldPath: string; reason: string }>;
+  /** Lines accounted for clause by clause (fees): whatever they say is in a value or named in `refused`. */
+  accounted?: string[];
+}
 
 /** "Label: value", "Label - value" or "Label – value" at the start of a line (after a bullet or a number). */
 const labelled = (label: string) => new RegExp(`^\\s*(?:[-*•]\\s*|\\d{1,2}[.)]\\s*)?(?:${label})\\b[^:\\n]{0,40}?(?:\\s*[:：]\\s*|\\s+[-–—]\\s+)(.*)$`, "i");
@@ -38,15 +44,19 @@ const SELECTION_LINE = labelled("selection\\s+process|selection\\s+procedure|mod
 const HOW_LINE = labelled("how\\s+to\\s+apply|application\\s+procedure|procedure\\s+to\\s+apply|steps\\s+to\\s+apply");
 
 const MONEY = /(?:₹|rs\.?|inr|rupees)\s*([\d,]+)(?:\.\d+)?(?:\s*\/-)?|\b([\d,]{2,})\s*(?:\/-|rupees\b)/i;
-const EXEMPT = /\b(?:exempt(?:ed)?(?:\s+from)?|no\s+(?:application\s+)?fee|not\s+required\s+to\s+pay|free\s+of\s+cost|nil)\b/i;
+const EXEMPT = /\b(?:exempt(?:ed)?(?:\s+from)?|no\s+(?:application\s+|exam(?:ination)?\s+|registration\s+)?fees?|not\s+(?:be\s+)?(?:required|have|need|liable)\s+to\s+pay|need\s+not\s+pay|waived(?:\s+off)?|free\s+of\s+cost|nil)\b/i;
+/** Words that turn a fee statement round or cut it down: its amount is not read, the statement is shown instead. */
+const NOT_PLAIN = /\b(?:not|never)\s+(?:be\s+|been\s+)?(?:exempt\w*|waived)|\bno\s+(?:fee\s+)?(?:exemption|waiver)|\bpartial\w*|\bconcession\w*|\d\s*%|\bper\s*cent\b|\bhalf\b/i;
+const EXCEPT = /\b(?:except|excluding|other\s+than|apart\s+from)\b/i;
 const GROUPS = {
   general: /\b(?:general|gen|ur|unreserved)\b/i,
-  obc: /\bobc\b/i,
-  ews: /\bews\b/i,
-  sc: /\bsc\b/i,
-  st: /\bst\b/i,
-  pwbd: /\b(?:pwbd|pwd|ph|divyang\w*|persons?\s+with\s+(?:benchmark\s+)?disabilit\w*)\b/i,
-  other: /\b(?:women|female|ex-?servicemen|esm|transgender|minorit\w*|bpl|agniveers?)\b/i,
+  obc: /\bobc\b|\bother\s+backward\s+class(?:es)?\b/i,
+  ews: /\bews\b|\beconomically\s+weaker\b/i,
+  sc: /\bsc\b|\bscheduled\s+castes?\b/i,
+  st: /\bst\b|\bscheduled\s+tribes?\b/i,
+  pwbd: /\b(?:pwbd|pwd|ph|divyang\w*|disabled|differently\s+abled|physically\s+(?:handicapped|challenged)|persons?\s+with\s+(?:benchmark\s+)?disabilit\w*)\b/i,
+  // Groups the two summary fees do not hold. A group not in this list is still never lost: its words are named (beyondFee).
+  other: /\b(?:wom[ae]n|females?|girls?|ladies|widows?|divorc\w*|single\s+mothers?|orphans?|ex[-\s]?service\s?m[ae]n|esm|trans-?\s?gender|minorit\w*|bpl|agniveers?|departmental|in-?service|serving|(?:ex-?)?apprentices?|sports?\s?persons?|dependents?|dependants?|migrants?|(?:other|outside)\s+states?|domiciled?|bc|mbc|ebc|sebc|sbc)\b/i,
   all: /\ball\s+(?:the\s+)?(?:candidates|categories|applicants)\b|\bfor\s+all\b/i,
 } as const;
 type Group = keyof typeof GROUPS;
@@ -58,7 +68,23 @@ const amountOf = (s: string): number | null => {
 };
 const cleanLine = (l: string) => l.replace(/\s+/g, " ").trim();
 
-interface FeeClause { groups: Group[]; fee: number | null; text: string; line: string }
+interface FeeClause {
+  groups: Group[]; fee: number | null; text: string; line: string;
+  /** "All candidates except women Rs 500": the groups named are the ones it is NOT for, so only the fee table can hold it. */
+  except?: "all but" | "the exception";
+}
+
+const groupsIn = (s: string) => (Object.keys(GROUPS) as Group[]).filter((g) => GROUPS[g].test(s));
+/** What a clause's fee is: an amount, 0 when it plainly says exempt, null when it says neither or not plainly. */
+function feeOf(text: string): number | null {
+  if (NOT_PLAIN.test(text)) return null;
+  // Two amounts, or an amount and an exemption, in one clause ("General Rs 600 and SC/ST exempted"): whose is whose is not guessed.
+  const amounts = new Set([...text.matchAll(new RegExp(MONEY.source, "gi"))].map((m) => Number((m[1] ?? m[2]).replace(/,/g, ""))));
+  if (amounts.size > 1 || (EXEMPT.test(text) && [...amounts].some((n) => n > 0))) return null;
+  if (!EXEMPT.test(text)) return amountOf(text);
+  // "No fee will be refunded" is about refunds, not an exemption.
+  return /\brefund/i.test(text) ? null : 0;
+}
 
 /** A fee statement cut into clauses, each with the groups it names and its fee (0 when it says they are exempt). */
 function feeClauses(statement: string, line: string): FeeClause[] {
@@ -66,88 +92,163 @@ function feeClauses(statement: string, line: string): FeeClause[] {
   const texts: string[] = [];
   // A bracket that states a fee of its own is a statement of its own: "General Rs 600 (SC/ST exempted)" is two,
   // not one exemption for all three. Any other bracket is part of the words: "Persons with Disability (PwBD) Rs 200".
-  const unbracketed = statement.replace(/\(([^()]*)\)/g, (_, inner: string) => (says(inner) ? `; ${inner};` : ` ${inner} `));
+  const unbracketed = statement.replace(/\(([^()]*)\)/g, (all, inner: string) => (says(inner) ? `; ${inner};` : /[;|]|\.\s/.test(inner) ? ` ${inner} ` : all));
   // A full stop ends a statement, but not the one in "Rs. 600" or "No. 5".
-  for (const piece of unbracketed.split(/;|(?<!\b(?:rs|no))\.\s+|\band\b(?=\s*(?:₹|rs\.?|inr)\s*\d)|\bwhile\b|\bwhereas\b/i)) {
+  for (const piece of unbracketed.split(/;|\||(?<!\b(?:rs|no))\.\s+|\band\b(?=\s*(?:₹|rs\.?|inr)\s*\d)|\bwhile\b|\bwhereas\b/i)) {
     // A comma ends a clause only once it states a fee: "Women, SC, ST, PwBD and ESM are exempted" is one clause;
-    // "Rs 500 for General, OBC and EWS" too (the groups after the comma go with the fee before it).
+    // "Rs 500 for General, OBC and EWS" too (the groups after the comma go with the fee before it), but words that
+    // give a group something else ("women 50% concession") are a clause of their own.
     let open = "";
     const from = texts.length;
     for (const part of piece.split(",")) {
       open = open ? `${open},${part}` : part;
       if (says(open)) { texts.push(open); open = ""; }
     }
-    if (open.trim()) { if (texts.length > from) texts[texts.length - 1] += `,${open}`; else texts.push(open); }
+    if (open.trim()) { if (texts.length > from && !NOT_PLAIN.test(open)) texts[texts.length - 1] += `,${open}`; else texts.push(open); }
   }
   return texts
     .map((text) => text.trim())
-    .filter(Boolean)
-    .map((text) => ({
-      groups: (Object.keys(GROUPS) as Group[]).filter((g) => GROUPS[g].test(text)),
-      fee: EXEMPT.test(text) ? 0 : amountOf(text),
-      text, line,
-    }));
+    .filter((text) => /[\p{L}\p{N}]/u.test(text))
+    .map((text): FeeClause => ({ groups: groupsIn(text), fee: feeOf(text), text, line }))
+    .map((c, i, all) => {
+      if (c.fee === null || !EXCEPT.test(c.text)) return c;
+      // "All candidates Rs 500, except SC/ST Rs 250": the second clause is a plain fee of the groups it names.
+      const exception = /^\W*(?:except|excluding|other\s+than|apart\s+from)\b/i.test(c.text) && i > 0 && all[i - 1].fee !== null && all[i - 1].groups.includes("all") && !c.groups.includes("all");
+      return exception ? { ...c, except: "the exception" } : { ...c, fee: null, except: "all but" };
+    });
 }
+
+// The words a plain fee clause is made of, besides its groups and its amount. Anything left over says something the
+// fee fields do not hold ("departmental", "if the certificate is submitted"), and is named for the editor.
+const FEE_WORDS = new Set(("a an the and or of for to from by in is are be been will shall must who all any each only per as also under both them their they this that "
+  + "candidate candidates applicant applicants category categories person persons people belonging belong class classes caste castes tribe tribes backward weaker economically section sections "
+  + "scheduled benchmark disability disabilities creamy non layer ncl fee fees application examination exam registration payment pay paying payable paid charge charges amount "
+  + "exempt exempted exemption free cost nil no not need required have liable do does waived off online rs inr rupees plus gst tax taxes applicable extra "
+  + "government govt india rules rule norms guidelines").split(" "));
+/** The words of a fee clause that no group, amount or usual fee word accounts for. */
+function beyondFee(text: string): string {
+  let rest = text;
+  for (const g of Object.values(GROUPS)) rest = rest.replace(new RegExp(g.source, "gi"), " ");
+  rest = rest.replace(new RegExp(MONEY.source, "gi"), " ");
+  return rest.split(/[^\p{L}\p{M}\p{N}%]+/u).filter((w) => w && !FEE_WORDS.has(w.toLowerCase())).join(" ");
+}
+
+/**
+ * One checked clause as a line for the fee-table reader: its exemption's many wordings as the one word that reader
+ * keeps out of a category's name ("Women Nil"), and the groups after an amount ("Rs 100 for SC, ST") kept together.
+ */
+function clauseRow(text: string, post: string | null): string {
+  const kind = "(?:(?:application|exam(?:ination)?|registration)\\s+)?fees?\\b";
+  let row = cleanLine(text.replace(/^\s*(?:[-*•]\s*|\d{1,2}[.)]\s*)/, "")
+    .replace(new RegExp(`\\b(?:(?:is|are|be|been|shall|will)\\s+)*exempt(?:ed)?\\s+from\\s+(?:the\\s+|any\\s+)?(?:pay(?:ment|ing)\\s+(?:of\\s+)?)?(?:the\\s+|any\\s+)?${kind}`, "gi"), " Nil")
+    .replace(new RegExp(`\\b(?:need\\s+not|(?:(?:do|does|shall|will|are|is)\\s+)?not\\s+(?:be\\s+)?(?:required|have|need|liable)\\s+to)\\s+pay\\s+(?:the\\s+|any\\s+)?${kind}`, "gi"), " Nil")
+    .replace(new RegExp(`\\bno\\s+${kind}|\\bwaived(?:\\s+off)?\\b`, "gi"), " Nil")
+    .replace(/\.\s*$/, ""));
+  const said = /^\W*(?:nil\b|(?:₹|rs\.?|inr|rupees)\s*[\d,]+(?:\s*\/-)?)/i.exec(row)?.[0].length ?? 0;
+  if (said) row = row.slice(0, said) + row.slice(said).replace(/\s*,\s*(?:and\s+)?|\s+and\s+/gi, "/");
+  return `Application fee${post ? ` (${post})` : ""}: ${row}`;
+}
+/** A fee for whoever is left ("Others Rs 700"): a row of the table, though it names no group. */
+const THE_REST = /\bothers\b|\b(?:other|remaining)\s+(?:candidates|categories|applicants)\b/i;
 
 function readFees(lines: string[], out: LabelledReading): void {
   const clauses: FeeClause[] = [];
-  const namesGroup = (l: string) => (Object.keys(GROUPS) as Group[]).some((g) => GROUPS[g].test(l));
+  const namesGroup = (l: string) => groupsIn(l).length > 0;
   const namesGroupAndFee = (l: string) => namesGroup(l) && (EXEMPT.test(l) || amountOf(l) !== null);
   // Another field's label ends the fee block; "- General/OBC: Rs 600" (a group before the colon) does not.
   const nextLabel = (l: string) => { const m = /^[^:]{1,40}:/.exec(l); return !!m && !namesGroup(m[0]); };
+  // The clauses a fee table can be made from, each a line of its own so no group moves to the next clause's fee: those
+  // of labelled fee lines, and of any other line that says only who pays what ("Women candidates are exempted from
+  // payment of fee."). Each must be a plain fee of a named group: "Rs 250" for nobody makes no table.
+  const rows = new Map<FeeClause, string>();
+  const joined = new Set<FeeClause>();
+  let tableable = true;
   let block = false; // just under a fee label: "SC/ST candidates Rs.200/-" on the next line is part of it
+  const take = (statement: string, line: string, labelled: boolean, post: string | null) => {
+    const read = feeClauses(statement, line);
+    clauses.push(...read);
+    (out.accounted ??= []).push(line);
+    // An "all but" clause is a row when it names an amount ("… except women Rs 500"), which the table reader keeps as said.
+    const plain = read.every((c) => (c.fee !== null ? c.groups.length > 0 || THE_REST.test(c.text) : c.except === "all but" && amountOf(c.text) !== null && !EXEMPT.test(c.text)));
+    if (labelled && !plain) tableable = false;
+    if (!plain || !(labelled || read.every((c) => !beyondFee(c.text)))) return;
+    read.forEach((c, i) => {
+      // The exception is read with the clause it is an exception to: one line for both.
+      if (c.except === "the exception" && rows.has(read[i - 1])) { rows.set(read[i - 1], `${rows.get(read[i - 1])}, ${c.text}`); joined.add(c); }
+      else rows.set(c, clauseRow(c.text, post));
+    });
+  };
   for (const raw of lines) {
     const line = cleanLine(raw);
     const m = FEE_LINE.exec(raw);
     if (m) {
-      if (m[1].trim()) clauses.push(...feeClauses(m[1], line));
+      // The post a fee line is for: "Application Fee (Clerk): …" or "… | Post: Clerk".
+      const after = /\|\s*post\s*:\s*([^|]+)/i.exec(m[1]);
+      const post = after?.[1] ?? /\bfees?(?:\s+details)?(?:\s+exemption)?\s*\(([^)]{2,120})\)\s*[:：]/i.exec(raw)?.[1] ?? null;
+      const statement = after ? m[1].replace(after[0], " ") : m[1];
+      if (statement.trim()) take(statement, line, true, post ? cleanLine(post) : null);
       block = true;
     } else if (block && line && line.length <= 240 && namesGroupAndFee(line) && !nextLabel(line)) {
-      clauses.push(...feeClauses(line, line));
+      take(line, line, false, null);
     } else {
       block = false;
       // An exemption written as a sentence of its own: "SC/ST candidates are exempted from payment of fee."
-      if (/\bfees?\b/i.test(line) && EXEMPT.test(line) && line.length <= 240) clauses.push(...feeClauses(line, line));
+      if (/\bfees?\b/i.test(line) && EXEMPT.test(line) && line.length <= 240) take(line, line, false, null);
     }
   }
   if (clauses.length === 0) return;
+  // Every clause ends in a value or is named: `said` holds those that did, and the rest are named at the end.
+  const said = new Set<FeeClause>();
+  const quoted = new Set<FeeClause>(); // named whole in a reason: nothing more to say of it
   const priced = clauses.filter((c) => c.fee !== null);
-  for (const c of priced.filter((x) => x.groups.length === 0)) {
-    out.refused.push({ fieldPath: "financial.feeGeneral", reason: `“${c.text}” gives a fee (₹${c.fee}) but names no category: not given to any group — enter it in the editor if the notice means one` });
-  }
   // Fast import: a fee for a group the two fee fields do not hold (women, ex-servicemen …) goes into the job's fee table,
-  // category by category, read by the same fee-table reader as an LN Update. Only when that reader reads the lines cleanly;
-  // otherwise it is said, as before.
+  // category by category, read by the same fee-table reader as an LN Update. Only when that reader reads the clauses
+  // cleanly; otherwise it is said, as before. A clause the table does not hold is always said, never taken to be in it.
   const others = priced.filter((x) => x.groups.includes("other"));
-  if (others.length) {
-    const feeLines = lines.map((text, i) => ({ line: i + 1, text })).filter((x) => FEE_LINE.test(x.text));
-    const table = readFeeLines(feeLines);
-    if (table.rows.length && table.problems.length === 0) {
-      out.values.push({ fieldPath: "financial.feeTable", value: table.rows.map(({ line: _l, quote: _q, ...row }) => row), quote: cleanLine(feeLines[0].text),
-        notes: ["fees by category, as the text gives them (including groups the two summary fees cannot hold)"] });
-    } else {
-      for (const c of others) out.refused.push({ fieldPath: "financial.feeSCST", reason: `“${c.text}”: a fee for a group the job's fee fields do not hold (women, ex-servicemen and the like) — kept here, enter it in the editor's notes if it matters` });
+  const inTable = new Set<FeeClause>();
+  if (tableable && clauses.some((c) => c.groups.includes("other") && (rows.has(c) || joined.has(c)))) {
+    const from = [...rows];
+    const table = readFeeLines(from.map(([, text], i) => ({ line: i + 1, text })));
+    if (table.rows.length && table.problems.length === 0 && table.consumed.length === from.length) {
+      for (const c of [...rows.keys(), ...joined]) { inTable.add(c); said.add(c); }
+      const outside = clauses.filter((c) => c.groups.length > 0 && !inTable.has(c));
+      out.values.push({ fieldPath: "financial.feeTable", value: table.rows.map(({ line: _l, quote: _q, ...row }) => row), quote: from[0][0].line,
+        notes: ["fees by category, as the text gives them (including groups the two summary fees cannot hold)"],
+        ...(outside.length ? { doubt: `the text also says ${outside.map((c) => `“${c.text}”`).join("; ")}, which is not in these rows — add it before using them` } : {}) });
     }
+  }
+  for (const c of priced.filter((x) => x.groups.length === 0 && !inTable.has(x))) {
+    out.refused.push({ fieldPath: "financial.feeGeneral", reason: `“${c.text}” gives a fee (₹${c.fee}) but names no category: not given to any group — enter it in the editor if the notice means one` });
+    said.add(c);
+  }
+  for (const c of others.filter((x) => !inTable.has(x))) {
+    out.refused.push({ fieldPath: "financial.feeSCST", reason: `“${c.text}”: a fee for a group the job's fee fields do not hold (women, ex-servicemen and the like) — kept here, enter it in the editor's notes if it matters` });
+    said.add(c);
+    quoted.add(c);
   }
   // A clause naming other groups as well ("Women, SC, ST and PwBD candidates are exempted") still states the fee for
   // the groups it names; the others are said above.
   const forGroup = (g: Group) => priced.filter((c) => c.groups.includes(g));
   const all = priced.filter((c) => c.groups.length === 1 && c.groups[0] === "all");
   const pick = (field: string, label: string, named: Group[], also: Group[], doubtIfMissing: Group[]) => {
-    const own = named.flatMap(forGroup);
+    const own = [...new Set(named.flatMap(forGroup))];
     const stated = own.length ? own : all;
     if (stated.length === 0) return;
     const fees = [...new Set(stated.map((c) => c.fee!))];
     if (fees.length > 1) {
       out.refused.push({ fieldPath: field, reason: `the text gives ${label} more than one fee (${stated.map((c) => `“${c.text}”`).join("; ")}): the field holds one — enter it in the editor` });
+      for (const c of stated) said.add(c);
       return;
     }
     // A group the field also covers, priced differently: the one field cannot say both.
-    const differ = also.flatMap(forGroup).filter((c) => !stated.includes(c) && c.fee !== fees[0]);
+    const beside = also.flatMap(forGroup).filter((c) => !stated.includes(c));
+    const differ = beside.filter((c) => c.fee !== fees[0]);
     if (differ.length) {
       out.refused.push({ fieldPath: field, reason: `${label}: “${stated[0].text}” and “${differ[0].text}” differ, and the field holds one fee for them all — enter it in the editor` });
+      said.add(stated[0]).add(differ[0]);
       return;
     }
+    for (const c of [...stated, ...beside]) said.add(c);
     // A group the field is for that the text does not price: the fee is not widened to it, the item waits for the admin.
     const missing = own.length ? doubtIfMissing.filter((g) => forGroup(g).length === 0) : [];
     const quote = stated[0].line;
@@ -156,7 +257,20 @@ function readFees(lines: string[], out: LabelledReading): void {
       ...(/\bgst\b|\btax/i.test(quote) ? { notes: ["the fee is as written, before the tax the line mentions"] } : {}) });
   };
   pick("financial.feeGeneral", "General / OBC", ["general"], ["obc", "ews"], ["obc"]);
-  pick("financial.feeSCST", "SC / ST / PwBD", ["sc", "st"], ["pwbd"], ["pwbd"]);
+  pick("financial.feeSCST", "SC / ST / PwBD", ["sc", "st"], ["pwbd"], ["sc", "st", "pwbd"]);
+  // What is left: a clause no field took (EWS alone, "concession for minorities", "all except women Rs 500"), and words
+  // of a clause that was taken which its fee does not say. Named, never dropped.
+  const fieldOf = (c: FeeClause) => (c.groups.some((g) => ["sc", "st", "pwbd"].includes(g)) && !c.groups.includes("general") ? "financial.feeSCST" : "financial.feeGeneral");
+  for (const c of clauses) {
+    if (!said.has(c)) {
+      out.refused.push({ fieldPath: fieldOf(c), reason: c.fee === null
+        ? `“${c.text}”: about the fee, but no amount or plain exemption could be read from it — enter it in the editor if it matters`
+        : `“${c.text}”: this fee is not in the two summary fees (General / OBC, and SC / ST / PwBD) — enter it in the editor` });
+      continue;
+    }
+    const beyond = c.groups.length > 0 && !inTable.has(c) && !quoted.has(c) ? beyondFee(c.text) : "";
+    if (beyond) out.refused.push({ fieldPath: fieldOf(c), reason: `“${c.text}”: the words “${beyond}” are not part of any fee offered — check whether they change who pays` });
+  }
 }
 
 /** The one value two or more lines give for a field, or null (and both are said) when they disagree. */
@@ -168,6 +282,15 @@ function single<T>(field: string, label: string, found: Array<{ value: T; quote:
     return null;
   }
   return found[0];
+}
+
+/** What an age line says besides the one age read from it: another age, a group or a condition. Empty when nothing. */
+function beyondAge(line: string, value: AgeCriteria): string {
+  const rest = line.replace(/^[^:]*?[:：]\s*/, "").replace(/\bas\s+(?:on|of)\b[^;,)]*/gi, " ").replace(/\b\d{1,2}[./-]\d{1,2}[./-]\d{4}\b/g, " ");
+  return rest.split(/[;,.()]|\band\b/i).map((p) => p.trim()).filter((p) => {
+    const figures = (p.match(/\b\d{1,3}\b/g) ?? []).map(Number).filter((n) => n !== value.min && n !== value.max);
+    return figures.length > 0 || /\brelax|\bextend|\bexcept|\bexempt|\bno\s+(?:upper|maximum|age)/i.test(p) || groupsIn(p).some((g) => g !== "all");
+  }).join("; ");
 }
 
 function readAge(lines: string[], out: LabelledReading): void {
@@ -198,6 +321,8 @@ function readAge(lines: string[], out: LabelledReading): void {
     if (/relax/i.test(line)) notes.push("the line mentions relaxation; no relaxation is read from it — enter the years by category from the notice");
     if (!value.asOf) notes.push("the line gives no date the age is counted on");
     found.push({ value, quote: line, notes });
+    const beyond = beyondAge(line, value);
+    if (beyond) out.refused.push({ fieldPath: "age", reason: `“${line}”: only the ${[value.min !== undefined ? `minimum ${value.min}` : "", value.max !== undefined ? `maximum ${value.max}` : ""].filter(Boolean).join(" and ")} is read from this line; it also says “${beyond}” — enter that in the editor` });
   }
   const one = single("age", "age limits", found, out);
   if (!one) {
@@ -213,10 +338,15 @@ function readAge(lines: string[], out: LabelledReading): void {
     if (!r) continue;
     const line = cleanLine(raw);
     const parts = [...r[1].matchAll(/(\d{1,2})\s*(?:years?|yrs?)\s+(?:for|to)\s+([A-Za-z][A-Za-z/&, ()-]{1,40}?)(?:\s+candidates)?(?=[,;.]|$|\s+and\s+\d)/gi)];
-    if (parts.length === 0) { out.refused.push({ fieldPath: "age", reason: `“${line}”: the relaxation is given in words only, no years by category — enter it in the editor` }); continue; }
+    if (parts.length === 0) { out.refused.push({ fieldPath: "age", reason: `“${line}”: ${/\d/.test(r[1]) ? "the years for each category could not be read" : "the relaxation is given in words only, no years by category"} — enter it in the editor` }); continue; }
+    // What the line says besides the "N years for X" parts read ("ex-servicemen as per rules").
+    const beyond = cleanLine(parts.reduce((t, p) => t.replace(p[0], " "), r[1])).replace(/^(?:[\s,;.&]|and\b|candidates\b)+|(?:[\s,;.&]|\band|\bcandidates)+$/gi, "");
+    if (/[\p{L}\p{N}]{2}/u.test(beyond)) out.refused.push({ fieldPath: "age", reason: `“${line}”: ${parts.length === 1 ? "one relaxation is" : `${parts.length} relaxations are`} read from this line; “${beyond}” is not — enter it in the editor` });
     for (const p of parts) {
       const category = p[2].trim();
-      if (!value.relaxations.some((x) => x.category === category)) value.relaxations.push({ category, years: Number(p[1]) });
+      const before = value.relaxations.find((x) => x.category === category);
+      if (before && before.years !== Number(p[1])) { out.refused.push({ fieldPath: "age", reason: `“${line}”: ${p[1]} years for ${category}, but the text also gives ${before.years} years: the first is kept — check the notice` }); continue; }
+      if (!before) value.relaxations.push({ category, years: Number(p[1]) });
       evidence.push({ about: `relaxation (read by code): ${category}`.slice(0, 120), value: p[1], quote: line });
     }
   }
@@ -379,8 +509,11 @@ function readListing(raw: string[], out: LabelledReading): void {
   for (const line of raw) {
     const m = LISTING_LINE.exec(line);
     if (!m) continue;
+    (out.accounted ??= []).push(cleanLine(line)); // read, or refused with its words, below
     const label = m[1].toLowerCase().replace(/\s+/g, " ");
     const v = cleanLine(m[2]);
+    const slot = label === "listing qualification" ? "qualification" : label === "listing category" ? "category" : label === "listing location" ? "state" : "shortDescription";
+    if (value[slot] !== undefined) { out.refused.push({ fieldPath: "classification", reason: `“${cleanLine(line)}”: the text gives this listing detail twice; the first is kept` }); continue; }
     if (label === "listing qualification") {
       const hit = LISTING_QUALIFICATIONS.find(([re]) => re.test(v));
       if (!hit) { out.refused.push({ fieldPath: "classification", reason: `“${cleanLine(line)}”: not one of 10th Pass, 12th Pass, ITI, Diploma, Graduate, Post Graduate` }); continue; }
@@ -463,8 +596,10 @@ function readSelection(lines: string[], out: LabelledReading, stageType: (name: 
   const found = lines.flatMap((raw) => {
     const m = SELECTION_LINE.exec(raw);
     if (!m) return [];
-    const names = m[1].split(/,|;|→|->|\bfollowed\s+by\b|\bthen\b|\band\b(?![^(]*\))/i)
-      .map((s) => s.replace(/^\s*(?:a|an|the)\s+/i, "").replace(/[.\s]+$/, "").trim()).filter((s) => s.length >= 2 && s.length <= 80);
+    const parts = m[1].split(/,|;|→|->|\bfollowed\s+by\b|\bthen\b|\band\b(?![^(]*\))/i)
+      .map((s) => s.replace(/^\s*(?:a|an|the)\s+/i, "").replace(/[.\s]+$/, "").trim());
+    const names = parts.filter((s) => s.length >= 2 && s.length <= 80);
+    for (const s of parts) if (s.length > 80 && names.length) out.refused.push({ fieldPath: "selection", reason: `“${s}”: too long to be a stage's name, so it is not in the stages read — enter it in the editor if it matters` });
     return names.length ? [{ value: names, quote: cleanLine(raw) }] : [];
   });
   const one = single("selection", "selection processes", found, out);
@@ -487,8 +622,14 @@ function readHowToApply(lines: string[], out: LabelledReading): void {
       steps = list;
       quote = list.length ? cleanLine(lines[i + 1]) : quote;
     }
-    const clean = steps.map((s) => cleanLine(s).replace(/[.;]+$/, "")).filter((s) => s.length >= 3 && s.length <= 220).slice(0, 8);
-    if (clean.length) { out.values.push({ fieldPath: "howToApply", value: clean, quote }); return; }
+    const said = steps.map((s) => cleanLine(s).replace(/[.;]+$/, "")).filter((s) => s.length >= 3);
+    const clean = said.filter((s) => s.length <= 220).slice(0, 8);
+    if (clean.length) {
+      out.values.push({ fieldPath: "howToApply", value: clean, quote });
+      const rest = said.filter((s) => !clean.includes(s));
+      if (rest.length) out.refused.push({ fieldPath: "howToApply", reason: `${clean.length} steps are read; not ${rest.map((s) => `“${s}”`).join("; ")} (at most 8 steps of 220 characters) — add ${rest.length === 1 ? "it" : "them"} in the editor` });
+      return;
+    }
   }
 }
 
