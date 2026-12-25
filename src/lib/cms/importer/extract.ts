@@ -29,6 +29,7 @@ import { readPatternTables, statedCoverage, type PatternCoverage } from "@/lib/c
 import { relaxationMembers, statedRelaxations } from "@/lib/cms/importer/age-relaxations";
 import { readPostAgeTable, ageSectionLine, AGE_NOT_READ } from "@/lib/cms/importer/post-age-table";
 import { readLabelledLines } from "@/lib/cms/importer/prepared-fields";
+import { unreadLineReasons } from "@/lib/cms/importer/unread-lines";
 import { FLAG_LABEL_PATHS } from "@/lib/cms/importer/fields";
 import { statesVacancyCount, vacancyCountLine } from "@/lib/cms/importer/vacancy-count";
 import type { AgeCriteria, CmsSelectionInformation, CmsSelectionStage, SelectionStageType } from "@/types/recruitment-record";
@@ -235,11 +236,14 @@ export function combineReading(opts: {
   for (const r of article.refused) if (!handled.has(r.fieldPath)) refused.push({ fieldPath: r.fieldPath, reason: `whole-text reading: ${r.reason}` });
   // Labelled lines of pasted text, read by code (I1), beside what the AI read: the same value is one item with both
   // quotes; a different one is a second value of the field, so the two are shown and neither is ticked.
+  // Pasted text with no markup is read as it was pasted (G3): its tabs mark copied table cells, which the
+  // web-page reading turns into spaces. Pasted HTML is read as its text, as before.
+  let accounted: string[] = [];
+  let asPasted = "";
   if (opts.labelledLines) {
-    // Pasted text with no markup is read as it was pasted (G3): its tabs mark copied table cells, which the
-    // web-page reading turns into spaces. Pasted HTML is read as its text, as before.
-    const asPasted = /<[a-z!/][^>]*>/i.test(content) ? plain : content.replace(/\r/g, "");
+    asPasted = /<[a-z!/][^>]*>/i.test(content) ? plain : content.replace(/\r/g, "");
     const lines = readLabelledLines(asPasted, { stageType: selectionStageType });
+    accounted = lines.accounted ?? [];
     for (const v of lines.values) {
       values.push({ fieldPath: v.fieldPath, value: v.value, quote: v.quote, page: pageOf(plain, v.quote), ...(v.doubt ? { doubt: v.doubt } : {}),
         notes: [`read by code from a labelled line`, ...(v.notes ?? [])] });
@@ -380,8 +384,11 @@ export function combineReading(opts: {
   if (selectionFromSchedule(values, plain)) filled.push("selection");
   const stillMissing = notFound.filter((label) => !filled.some((p) => NOT_FOUND_LABEL[p]?.test(label)));
   checkSelection(values, plain);
+  const links = linksInText(plain, opts.organizationId);
+  // Last, when every reader has run: the pasted lines none of them took are named, so nothing goes without a word.
+  if (opts.labelledLines) refused.push(...unreadLineReasons(asPasted, { values, refused, links, accounted }));
 
-  return { values, links: linksInText(plain, opts.organizationId), notFound: stillMissing, refused, summary: details.summary,
+  return { values, links, notFound: stillMissing, refused, summary: details.summary,
            ...(article.skipped ? { articleSkipped: article.skipped } : {}), readingCoverage: article.coverage,
            ...(byCode.coverage.expected > 0 ? { patternCoverage: byCode.coverage } : stated ? { patternCoverage: stated } : {}) };
 }

@@ -217,7 +217,7 @@ export function finishSourceReading(input: SourceInput, obtained: { finalUrl: st
   reading.values = reading.values.flatMap((v) => {
     const stored = editorValue(v.fieldPath, v.value);
     if (stored.ok) return [{ ...v, value: stored.value }];
-    reading.refused.push({ fieldPath: v.fieldPath, reason: `the editor would refuse it: ${stored.reason}` });
+    reading.refused.push({ fieldPath: v.fieldPath, reason: `the editor would refuse it: ${stored.reason}${v.quote ? ` (“${v.quote.slice(0, 300)}”)` : ""}` });
     return [];
   });
   const own = sourceOwnLink(obtained.finalUrl ?? input.url, input.declaredKind, organizationId);
@@ -429,7 +429,7 @@ export async function assemblePreview(opts: {
     s.reading.values = merge.values.flatMap((v) => {
       const stored = editorValue(v.fieldPath, v.value);
       if (stored.ok) return [{ ...v, value: stored.value }];
-      s.reading.refused.push({ fieldPath: v.fieldPath, reason: `the editor would refuse it: ${stored.reason}` });
+      s.reading.refused.push({ fieldPath: v.fieldPath, reason: `the editor would refuse it: ${stored.reason}${v.quote ? ` (“${v.quote.slice(0, 300)}”)` : ""}` });
       return [];
     });
     s.reading.links = merge.links;

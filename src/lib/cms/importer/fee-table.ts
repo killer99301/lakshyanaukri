@@ -26,7 +26,7 @@ const GROUPS: Array<[FeeGroup, RegExp]> = [
   ["st", /\bst\b/i],
   ["pwbd", /\b(?:pwbd|pwd|ph|divyang\w*|persons?\s+with\s+(?:benchmark\s+)?disabilit\w*)\b/i],
   ["women", /\b(?:women|female|woman)\b/i],
-  ["esm", /\b(?:ex-?servicemen|esm)\b/i],
+  ["esm", /\b(?:ex[-\s]?service\s?m[ae]n|esm)\b/i],
   ["transgender", /\btransgender\b/i],
   ["all", /\ball\s+(?:the\s+)?(?:candidates|categories|applicants)\b|\bfor\s+all\b/i],
 ];

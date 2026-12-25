@@ -187,7 +187,10 @@ function readVacancies(pairs: Pair[], posts: string[], out: ArticleReading): voi
       split[k] = Number(c[2]);
     }
     const keys = Object.keys(split) as Array<keyof typeof split>;
-    if (keys.length < 2) continue;
+    if (keys.length < 2) {
+      if (/\d/.test(rest)) out.refused.push({ fieldPath: "vacancies.breakdown", reason: `“${p.quote}”: only the total (${n}) is read; the other figures are not a split by category code can read — enter them in the editor if they matter` });
+      continue;
+    }
     const sum = keys.filter((k) => k !== "pwbd").reduce((s, k) => s + (split[k] ?? 0), 0);
     if (repeated || /\bSC\s*\/\s*ST\b|\bOBC\s*\/\s*EWS\b/i.test(rest)) {
       out.refused.push({ fieldPath: "vacancies.breakdown", reason: `“${p.quote}”: categories are combined or repeated, so the split is not read — enter it in the editor` });
@@ -208,6 +211,13 @@ function readVacancies(pairs: Pair[], posts: string[], out: ArticleReading): voi
   }
 }
 
+/** The words beside a date that are more than its time or weekday ("for Assam candidates", "extended"). */
+const beyondDate = (value: string): string => {
+  const rest = clean(value.replace(/\b\d{1,2}(?:st|nd|rd|th)?\b|\b\d{4}\b|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b|\b(?:mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?|sun)(?:day)?\b/gi, " ")
+    .replace(/\b(?:a\.?m|p\.?m)\b\.?|\b(?:hrs?|hours|ist|midnight|noon|upto|up\s+to|till|until|by|at|on|the|of|before|from|to|date|time)\b/gi, " ").replace(/[^\p{L}\p{M}\p{N}]+/gu, " "));
+  return /\p{L}{2}/u.test(rest) ? clean(value) : "";
+};
+
 function readDates(pairs: Pair[], out: ArticleReading): void {
   const field = { open: "dates.applicationOpenDate", close: "dates.applicationCloseDate", fee: "dates.feePaymentCloseDate" } as const;
   for (const p of pairs) {
@@ -221,7 +231,10 @@ function readDates(pairs: Pair[], out: ArticleReading): void {
       } else if (dates.length) out.refused.push({ fieldPath: field.open, reason: `“${p.quote}”: not read as a start and an end date` });
       continue;
     }
-    if (dates.length === 1) out.values.push({ fieldPath: field[kind], value: dates[0], quote: p.quote });
+    if (dates.length === 1) {
+      const beyond = beyondDate(p.value);
+      out.values.push({ fieldPath: field[kind], value: dates[0], quote: p.quote, ...(beyond ? { notes: [`the line also says “${beyond}”, which this date does not show — check whether it matters`] } : {}) });
+    }
     else if (dates.length > 1) out.refused.push({ fieldPath: field[kind], reason: `“${p.quote}” gives ${dates.length} dates: not offered — enter the right one in the editor` });
   }
 }
@@ -294,7 +307,7 @@ function readSelectionSection(lines: string[], pairs: Pair[], out: ArticleReadin
   const summary = pairs.filter((p) => L.selection.test(p.label) && p.shape !== "colon").map((p) => ({
     names: p.value.split(/,|;|→|->|\band\s*\/\s*or\b|\bfollowed\s+by\b|\bthen\b|\band\b(?![^(]*\))/i).map(clean).filter((s) => s.length >= 2 && s.length <= 80), quote: p.quote,
   })).filter((s) => s.names.length > 0);
-  let found: { stages: string[]; quote: string; pattern: ExamPatternPaper | null; descriptions: Record<string, string>; merit: string[]; patternQuote: string } | null = null;
+  let found: { stages: string[]; quote: string; pattern: ExamPatternPaper | null; descriptions: Record<string, string>; merit: string[]; patternQuote: string; minutes: string[] } | null = null;
   for (let i = 0; i < lines.length && !found; i++) {
     const head = clean(lines[i]);
     if (!/\bselection\s+(?:process|procedure|stages?)\b/i.test(head) || !(headingLike(head) || /^selection\s+(?:process|procedure)\s*:?$/i.test(head))) continue;
@@ -319,6 +332,7 @@ function readSelectionSection(lines: string[], pairs: Pair[], out: ArticleReadin
       };
       let pattern: ExamPatternPaper | null = null;
       let patternQuote = "";
+      let minutes: string[] = [];
       const descriptions: Record<string, string> = {};
       for (const h of stageHeaders) {
         const rows = under(h);
@@ -333,21 +347,23 @@ function readSelectionSection(lines: string[], pairs: Pair[], out: ArticleReadin
             ...(total ? { totalQuestions: Number(total[1]), totalMarks: Number(total[2]) } : {}),
             ...(total?.[3] ? { durationMinutes: Number(total[3]) * (/hour/i.test(total[4]) ? 60 : 1) } : {}),
             ...(negative ? { negativeMarking: negative } : {}) };
+          minutes = rows.filter((r) => /^(?!total\b).+?:\s*\d+\s*questions?\s*,\s*\d+\s*marks?\s*,\s*\d+\s*(?:hours?|minutes?|mins?)/i.test(r));
           patternQuote = rows.find((r) => /questions?/i.test(r)) ?? "";
           const sum = sections.reduce((s, x) => s + x.questions, 0);
           if (total && sum !== Number(total[1])) pattern.note = `the sections add up to ${sum} questions; the total line says ${total[1]}`;
         } else if (rows.length) descriptions[h.name] = rows.slice(0, 2).join("; ").slice(0, 200);
       }
       const merit = headers.filter((h) => /\bmerit\b/i.test(h.name)).flatMap((h) => under(h)).slice(0, 6);
-      found = { stages: stageHeaders.map((h) => h.name), quote: clean(lines[stageHeaders[0].at]), pattern, descriptions, merit, patternQuote };
+      found = { stages: stageHeaders.map((h) => h.name), quote: clean(lines[stageHeaders[0].at]), pattern, descriptions, merit, patternQuote, minutes };
     } else if (list.length >= 2) {
-      found = { stages: list.map((x) => x.name).slice(0, 8), quote: list[0].name, pattern: null, descriptions: {}, merit: [], patternQuote: "" };
+      found = { stages: list.map((x) => x.name).slice(0, 8), quote: list[0].name, pattern: null, descriptions: {}, merit: [], patternQuote: "", minutes: [] };
     }
   }
   const stagesOf = (names: string[], descriptions: Record<string, string> = {}) => names.map((name, i) => ({ name, order: i + 1, type: stageType(name), ...(descriptions[name] ? { description: descriptions[name] } : {}) }));
   if (found) {
     const value: CmsSelectionInformation = { stages: stagesOf(found.stages, found.descriptions), ...(found.merit.length ? { finalMeritFormula: found.merit.join("; ").slice(0, 400) } : {}) };
     out.values.push({ fieldPath: "selection", value, quote: found.quote, notes: ["the stages are the selection section's own list, read by code"] });
+    if (found.pattern && found.minutes.length) out.refused.push({ fieldPath: "examPattern", reason: `the time given for each section has no place in the pattern read: ${found.minutes.map((m) => `“${m}”`).join("; ")} — add it to the paper's note if it matters` });
     if (found.pattern) out.values.push({ fieldPath: "examPattern", value: [found.pattern], quote: found.patternQuote || found.quote, ...(found.pattern.note ? { doubt: found.pattern.note } : {}) });
     // A summary line naming the same stages (by name or initials, "GD" for Group Discussion) agrees; one that does not is shown too.
     for (const s of summary) {
