@@ -12,6 +12,8 @@ import type { CmsRecruitmentLink, ProvenanceField, RecruitmentRecord } from "@/t
 import { projectForPreview } from "@/lib/cms/projector";
 import { snapshotToGovernmentRecruitment } from "@/lib/cms/adapter";
 import { announcementAction, classifyAnnouncements, pickImportantUpdate } from "@/lib/important-update";
+import { announcementLink, purposeOfLink } from "@/lib/link-purpose";
+import { lifecycleLinksFrom } from "@/lib/cms/lifecycle-links";
 import { buildFeed } from "@/lib/updates-feed";
 import { JobDetailHeader } from "@/components/jobs/JobDetailHeader";
 import { UpdateList } from "@/components/updates/UpdateRow";
@@ -23,12 +25,13 @@ const pf = <T,>(value: T): ProvenanceField<T> => ({ value, status: "PENDING", ev
 const L = (type: string, label: string, url: string, over: Partial<CmsRecruitmentLink> = {}): CmsRecruitmentLink => ({ type, label, url, official: true, ...over }) as CmsRecruitmentLink;
 const S = (name: string, order: number, dateIso?: string): ExamStage => ({ name, order, status: "SCHEDULED", kind: "SELECTION", certainty: "CONFIRMED", ...(dateIso ? { dateIso } : {}) });
 const TIERS = [S("Tier-I", 1, "2097-01-20"), S("Tier-II", 2, "2097-03-06"), S("Interview", 3, "2097-04-20")];
+const ONE = [S("Written Test", 1, "2097-03-06")];
 let n = 0;
 const upd = (title: string, kind?: AnnouncementEventKind, stage?: string, over: Partial<UpdateRecord> = {}): UpdateRecord =>
   ({ id: `u-${++n}`, date: "2097-02-20", type: "GENERAL_NOTICE", title, description: "Details.", ...(kind ? { event: { kind, ...(stage ? { stage } : {}) } } : {}), ...over });
 
 interface Over { links?: CmsRecruitmentLink[]; updates?: UpdateRecord[]; stages?: ExamStage[]; close?: string; posts?: string[] }
-const page = (o: Over) => snapshotToGovernmentRecruitment(projectForPreview({
+const REC = (o: Over) => ({
   id: "rec-uol", slug: "test-uol-exam-2097", draftState: "DRAFT", recordRevision: "r1",
   identity: { organizationId: "test-uol-board", organizationName: "Test UOL Board", recruitmentYear: 2097, title: pf("TEST UOL Exam 2097") },
   dates: { applicationOpenDate: pf("2097-01-01"), applicationCloseDate: pf(o.close ?? "2097-03-31") }, vacancies: {}, financial: {},
@@ -36,7 +39,8 @@ const page = (o: Over) => snapshotToGovernmentRecruitment(projectForPreview({
   ...(o.posts ? { eligibility: pf(o.posts.map((post) => ({ post }))) } : {}),
   lifecycle: { status: "UPCOMING", conflicts: [], events: [] }, provenance: { status: "NOT_VERIFIED", lastVerifiedAt: "2097-01-01", primarySourceType: "NOT_VERIFIED" },
   createdAt: "2097-01-01T00:00:00Z", updatedAt: "2097-03-01T00:00:00Z",
-} as unknown as RecruitmentRecord)) as unknown as Opportunity;
+} as unknown as RecruitmentRecord);
+const page = (o: Over) => snapshotToGovernmentRecruitment(projectForPreview(REC(o))) as unknown as Opportunity;
 
 /** Each update's button, by title: "label url", or null. Whatever is current or not, so the choice itself is seen. */
 function choices(o: Over): Record<string, string | null> {
@@ -105,8 +109,9 @@ test("OL05 exam city: its own link per stage, never the admit card, and never fo
 
 test("OL06 answer keys: a final key is not the provisional one", () => {
   const links = [L("ANSWER_KEY", "Provisional answer key", `${B}/p`), L("ANSWER_KEY", "Final answer key", `${B}/f`)];
-  assert.equal(one(upd("Final answer key released", "ANSWER_KEY"), { links }), "Check answer key /f");
-  assert.equal(one(upd("Final answer key released", "ANSWER_KEY"), { links: links.slice(0, 1) }), null);
+  assert.equal(one(upd("Final answer key released", "ANSWER_KEY"), { stages: ONE, links }), "Check answer key /f");
+  assert.equal(one(upd("Final answer key released", "ANSWER_KEY"), { stages: ONE, links: links.slice(0, 1) }), null);
+  assert.equal(one(upd("Final answer key released", "ANSWER_KEY"), { stages: ONE, links: [L("ANSWER_KEY", "Answer key", `${B}/k`)] }), null, "it may be the provisional one");
 });
 
 suite("The update's own address");
@@ -133,24 +138,29 @@ test("OL09 one update's own link is not given to another", () => {
 
 suite("One link, and what it may be used for");
 
-test("OL10 a single link that does not say whose it is: used for a single update; not when two stages could claim it", () => {
-  const links = [L("RESULT", "Result", `${B}/a`)];
-  const t1 = upd("Tier-I result declared", "RESULT", "Tier-I"), t2 = upd("Tier-II result declared", "RESULT", "Tier-II");
-  assert.equal(one(t1, { links }), "Check result /a");
-  assert.deepEqual(Object.values(choices({ links, updates: [t1, t2] })), [null, null]);
+test("OL10 a single link that does not say whose it is, in a job with one stage: used, unless two updates tell of different ones", () => {
+  const links = [L("RESULT", "Result", `${B}/a`)], stages = ONE;
+  const r1 = upd("Written Test result declared", "RESULT", "Written Test");
+  assert.equal(one(r1, { stages, links }), "Check result /a");
   // The same event told twice (by the stage change and by hand) is one event.
-  const auto = upd("Tier-I: result declared", undefined, undefined, { type: "EXAM_NOTICE", field: "Tier-I" });
-  assert.deepEqual(Object.values(choices({ links, updates: [auto, t1] })), ["Check result /a", "Check result /a"]);
-  // Recorded, when the update was reviewed, as using the job's own link.
-  assert.equal(choices({ links, updates: [t1, { ...t2, action: "RESULT" }] })["Tier-II result declared"], "Check result /a");
+  const auto = upd("Written Test: result declared", undefined, undefined, { type: "EXAM_NOTICE", field: "Written Test" });
+  assert.deepEqual(Object.values(choices({ stages, links, updates: [auto, r1] })), ["Check result /a", "Check result /a"]);
+  const l1 = upd("First merit list out", "RESULT"), l2 = upd("Second merit list out", "RESULT");
+  assert.deepEqual(Object.values(choices({ stages, links, updates: [l1, l2] })), [null, null]);
+  // Not even when reviewed as using the job's own link: it cannot be both lists.
+  assert.deepEqual(Object.values(choices({ stages, links, updates: [{ ...l1, action: "RESULT" }, { ...l2, action: "RESULT" }] })), [null, null]);
+  assert.equal(one({ ...l2, action: "RESULT" }, { stages, links }), null, "a second list means there was a first");
+  // Two updates that do not contradict each other: the one recorded as using the job's link has it.
+  const marks = upd("Marks of all candidates in the result", "RESULT", undefined, { action: "RESULT" });
+  assert.equal(choices({ stages, links, updates: [r1, marks] })[marks.title], "Check result /a");
 });
 
 test("OL11 a single link that names another stage, post or step is not used", () => {
   const t2 = upd("Tier-II result declared", "RESULT", "Tier-II");
   for (const label of ["Tier-I result", "Interview result", "Result of Tier I"]) assert.equal(one(t2, { links: [L("RESULT", label, `${B}/a`)] }), null, label);
-  const posts = ["Driver", "Bus Conductor"];
-  assert.equal(one(upd("Conductor result declared", "RESULT"), { posts, links: [L("RESULT", "Result: Drivers", `${B}/a`)] }), null);
-  assert.equal(one(upd("Driver result declared", "RESULT"), { posts, links: [L("RESULT", "Result: Drivers", `${B}/a`)] }), "Check result /a");
+  const posts = ["Driver", "Bus Conductor"], stages = ONE;
+  assert.equal(one(upd("Conductor result declared", "RESULT"), { posts, stages, links: [L("RESULT", "Result: Drivers", `${B}/a`)] }), null);
+  assert.equal(one(upd("Driver result declared", "RESULT"), { posts, stages, links: [L("RESULT", "Result: Drivers", `${B}/a`)] }), "Check result /a");
 });
 
 test("OL12 a title naming two stages is not taken for the second one", () => {
@@ -158,6 +168,88 @@ test("OL12 a title naming two stages is not taken for the second one", () => {
   assert.equal(one(u, { links: [L("RESULT", "Interview result", `${B}/i`), L("RESULT", "Tier-II result", `${B}/2`)] }), null);
   assert.equal(one({ ...u, event: { kind: "RESULT", stage: "Tier-I" } }, { links: [L("RESULT", "Interview result", `${B}/i`), L("RESULT", "Tier-I result", `${B}/1`)] }), "Check result /1");
   assert.equal(one(upd("CBT 6 March: admit card out", "ADMIT_CARD"), { stages: [S("CBT", 1, "2097-03-06")], links: [L("ADMIT_CARD", "Admit card", `${B}/a`)] }), "Download admit card /a", "a date is not a stage number");
+});
+
+suite("A link that does not name its stage, in a job with several stages (owner, 26 Dec 2026)");
+
+const PLAIN: Array<[string, AnnouncementEventKind, CmsRecruitmentLink]> = [
+  ["admit card", "ADMIT_CARD", L("ADMIT_CARD", "Admit card", `${B}/a`)], ["result", "RESULT", L("RESULT", "Result", `${B}/a`)],
+  ["answer key", "ANSWER_KEY", L("ANSWER_KEY", "Answer key", `${B}/a`)], ["cut-off", "CUT_OFF", L("CUT_OFF", "Cut-off", `${B}/a`)],
+];
+
+test("OL19 'use the job's admit card link' never opens an earlier stage's: recorded or not, held or not, for every kind", () => {
+  const held = [{ ...TIERS[0], status: "RESULT_DECLARED" as const }, TIERS[1], TIERS[2]];
+  for (const [what, kind, link] of PLAIN) for (const stages of [TIERS, held]) for (const stage of ["Tier-I", "Tier-II"]) {
+    const u = upd(`${stage} ${what} out`, kind, stage);
+    for (const x of [u, { ...u, action: kind as UpdateRecord["action"] }]) assert.equal(one(x, { stages, links: [link] }), null, `${stage} ${what}`);
+    assert.equal(one({ ...u, action: kind as UpdateRecord["action"] }, { stages, links: [{ ...link, label: `${stage} ${what}` }] }) !== null, stage === "Tier-II" || kind !== "ADMIT_CARD", `named: ${stage} ${what}`);
+  }
+  assert.equal(one(upd("Admit cards out", "ADMIT_CARD", undefined, { action: "ADMIT_CARD" }), { links: [PLAIN[0][2]] }), null, "the update names no stage either");
+});
+
+test("OL20 the update's own address, or the stage in 'applies to', still settles it; nothing is said to be missing", () => {
+  const [, , card] = PLAIN[0], u = upd("Tier-II admit card out", "ADMIT_CARD", "Tier-II");
+  assert.equal(one({ ...u, sourceUrl: card.url }, { links: [card] }), "Download admit card /a");
+  assert.equal(one(u, { links: [{ ...card, appliesTo: "Tier-II" }] }), "Download admit card /a");
+  const imp = pickImportantUpdate(page({ links: [card], updates: [u] }), NOW)!;
+  assert.deepEqual([imp.action, imp.noAction], [undefined, undefined]);
+});
+
+test("OL21 one stage keeps its button: with other announcements beside it, stages saved without a class, or none saved", () => {
+  const u = upd("Admit cards out", "ADMIT_CARD"), links = [PLAIN[0][2]];
+  const milestones: ExamStage[] = [{ ...S("Result", 2, "2097-04-01"), kind: "RESULT" }, { ...S("Training", 3), kind: "TRAINING" }];
+  const got = "Download admit card /a";
+  assert.equal(one(u, { stages: ONE, links }), got);
+  assert.equal(one(u, { stages: [...ONE, ...milestones], links }), got);
+  assert.equal(one(u, { stages: [...ONE, ...milestones].map(({ kind: _k, ...s }) => s as ExamStage), links }), got);
+  assert.equal(one(u, { stages: [], links }), got);
+  assert.equal(one(upd("Written Test result out", "RESULT", "Written Test"), { stages: [...ONE, ...milestones], links: [PLAIN[1][2]] }), "Check result /a");
+  assert.equal(one(upd("Tier-II admit cards out", "ADMIT_CARD"), { stages: [], links }), null, "a Tier-II means there is a Tier-I");
+  assert.equal(one(upd("Interview call letters out", "ADMIT_CARD"), { stages: ONE, links }), null, "the update names a stage the job does not list");
+});
+
+test("OL22 what cannot be another stage's: an interview has no answer key; a final result is one; 'written' is the only written test", () => {
+  const stages = [ONE[0], TIERS[2]];
+  assert.equal(one(upd("Written Test answer key out", "ANSWER_KEY", "Written Test"), { stages, links: [PLAIN[2][2]] }), "Check answer key /a");
+  assert.equal(one(upd("Final result declared", "RESULT"), { stages: TIERS, links: [L("RESULT", "Final result", `${B}/a`)] }), "Check result /a");
+  assert.equal(one(upd("CBT admit card out", "ADMIT_CARD", "CBT"), { stages: [S("CBT", 1, "2097-03-06"), TIERS[2]], links: [L("ADMIT_CARD", "Written exam admit card", `${B}/a`)] }), "Download admit card /a");
+  assert.equal(one(upd("Written exam admit card out", "ADMIT_CARD"), { links: [L("ADMIT_CARD", "Written exam admit card", `${B}/a`)] }), null, "Tier-I or Tier-II?");
+});
+
+suite("Links saved as one thing that say they are another (owner, 26 Dec 2026)");
+
+const UNCLEAR: Array<[AnnouncementEventKind, CmsRecruitmentLink]> = [
+  ["RESULT", L("RESULT", "Answer key", `${B}/x`)], ["RESULT", L("RESULT", "Result", `${B}/files/final-answer-key.pdf`)],
+  ["ANSWER_KEY", L("ANSWER_KEY", "Result", `${B}/x`)], ["ANSWER_KEY", L("ANSWER_KEY", "Answer key", `${B}/docs/Merit_List.pdf`)],
+  ["ADMIT_CARD", L("ADMIT_CARD", "Result", `${B}/x`)], ["ADMIT_CARD", L("ADMIT_CARD", "Admit card", `${B}/exam/answerKey.html`)],
+  ["ADMIT_CARD", L("ADMIT_CARD", "Admit card", `${B}/ExamCityIntimation/login`)], ["CUT_OFF", L("CUT_OFF", "Admit card", `${B}/x`)],
+];
+
+test("OL23 no button anywhere: not on the update, not in the downloads box, not on the result, admit card and answer key pages", () => {
+  for (const [kind, link] of UNCLEAR) {
+    const what = `${link.type}: ${link.label} ${link.url}`;
+    const u = upd("News of the written test out", kind, undefined, { action: kind as UpdateRecord["action"] });
+    const job = page({ stages: ONE, links: [link], updates: [u] });
+    assert.equal(job.type === "government" ? job.downloads?.length : -1, 0, what);
+    assert.equal(pickImportantUpdate(job, NOW)?.action, undefined, what);
+    assert.equal(buildFeed([job], NOW)[0].action, undefined, what);
+    assert.equal(one({ ...u, sourceUrl: link.url }, { stages: ONE, links: [link] }), null, `${what}, as the update's own address`);
+    // The notice link in the history keeps the neutral words.
+    const named = page({ stages: ONE, links: [link], updates: [{ ...u, sourceUrl: link.url }] });
+    assert.equal(announcementLink(named, named.updates![0])?.label, "Open official link", what);
+    const lists = lifecycleLinksFrom([projectForPreview({ ...REC({ stages: ONE, links: [link] }) })]);
+    assert.equal(lists.results.length + lists.admitCards.length + lists.answerKeys.length, 0, what);
+  }
+});
+
+test("OL24 what only looks like a contradiction is not one", () => {
+  const clear: Array<[string, string, string, string]> = [
+    ["RESULT", "Candidates admitted to the interview", `${B}/x`, "RESULT"], ["ANSWER_KEY", "Answer key", `${B}/results/ak-7.pdf`, "ANSWER_KEY"],
+    ["RESULT", "Result and answer key", `${B}/x`, "RESULT"], ["RESULT", "Merit list with cut-off marks", `${B}/x`, "RESULT"],
+    ["CUT_OFF", "Cut-off marks", `${B}/result.pdf`, "CUT_OFF"], ["ADMIT_CARD", "Admit card", `${B}/result-and-admit-card.aspx`, "ADMIT_CARD"],
+    ["ADMIT_CARD", "E-call letter", "https://exam-agency.example.com/forms/88/login.html", "ADMIT_CARD"],
+  ];
+  for (const [type, label, url, want] of clear) assert.equal(purposeOfLink(L(type, label, url)), want, `${label} ${url}`);
 });
 
 suite("Safety rules");
@@ -172,9 +264,12 @@ test("OL13 job-news sites and saved copies are never the button; what is not mar
 
 test("OL14 an admit card or exam city link of a stage already held is not offered, even when the update names no stage", () => {
   assert.equal(one(upd("Admit cards out", "ADMIT_CARD"), { links: [L("ADMIT_CARD", "Tier-I admit card", `${B}/a1`)] }), null);
-  assert.equal(one(upd("Admit cards out", "ADMIT_CARD"), { links: [L("ADMIT_CARD", "Tier-II admit card", `${B}/a2`)] }), "Download admit card /a2");
-  const period = [{ ...TIERS[0], dateDisplay: "20 Jan – 10 Mar 2097" }, TIERS[1]];
-  assert.equal(one(upd("Admit cards out", "ADMIT_CARD"), { stages: period, links: [L("ADMIT_CARD", "Tier-I admit card", `${B}/a1`)] }), "Download admit card /a1", "its last day is not known");
+  const held = (over: Partial<ExamStage>, label = "Admit card") => one(upd("Admit cards out", "ADMIT_CARD"), { stages: [{ ...ONE[0], ...over }], links: [L("ADMIT_CARD", label, `${B}/a`)] });
+  assert.equal(held({}), "Download admit card /a");
+  assert.equal(held({ dateIso: "2097-03-01" }), null, "the job's only exam is over");
+  assert.equal(held({ dateIso: undefined, status: "CONDUCTED" }), null, "marked as held, with no date");
+  assert.equal(held({ dateIso: "2097-02-20", dateDisplay: "20 Feb – 10 Mar 2097" }), "Download admit card /a", "its last day is not known");
+  assert.equal(held({ dateIso: "2097-03-01" }, "Interview call letter"), null, "not the update's");
   assert.equal(one(upd("Exam city out", "OTHER"), { links: [L("OTHER", "Tier-I exam city", `${B}/c1`)] }), null);
 });
 
@@ -205,7 +300,7 @@ test("OL17 older records: no kind, no stage, no action; the title and the stage 
   const old = (title: string, over: Partial<UpdateRecord> = {}) => upd(title, undefined, undefined, { type: "EXAM_NOTICE", ...over });
   assert.equal(one(old("Tier-I result declared"), { links: RESULTS }), "Check result /r1.pdf");
   assert.equal(one(old("Tier-I: result declared", { field: "Tier-I", newValue: "Result declared" }), { links: RESULTS }), "Check result /r1.pdf");
-  assert.equal(one(old("Result declared"), { links: [L("RESULT", "Result", `${B}/a`)] }), "Check result /a");
+  assert.equal(one(old("Result declared"), { stages: ONE, links: [L("RESULT", "Result", `${B}/a`)] }), "Check result /a");
   assert.equal(one(old("Help desk number added"), { links: RESULTS }), null);
   assert.equal("updateLinks" in page({ links: RESULTS }), false, "a job without updates carries nothing new");
 });

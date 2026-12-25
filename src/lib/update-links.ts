@@ -9,7 +9,10 @@
 // The evidence, in order:
 //   1. the update's own address (sourceUrl), when it is stored as a link of the right kind;
 //   2. the one link whose label names the same stage, number or post as the update;
-//   3. the only link of that kind, unless it names something else, or another update could equally claim it;
+//   3. the only link of that kind, unless it names something else, or another update could equally claim it.
+//      An admit card, exam city, result or answer key belongs to ONE stage. When the job has another stage that could
+//      have one too, the link must say it is this update's stage: being the only one is not enough, for it may be the
+//      earlier stage's (owner, 26 Dec 2026). A job with one stage needs no such words;
 //   4. the update's own address, when it is on an official site and the update says it is the thing itself.
 // When these leave a doubt there is no button: the update's own notice stays linked beside it. No address is ever
 // made up, a job-news site is never used, and our saved copies are never presented as the official link.
@@ -17,8 +20,9 @@
 import type { ExamStage, LinkPurpose, UpdateLink, UpdateRecord } from "@/types";
 import { currentUpdates } from "@/lib/cms/announcements";
 import { hostOf } from "@/lib/cms/importer/trusted-domains";
+import { classifyStageName, isSelectionStage } from "@/lib/exam-stage-kind";
 import { kindOf } from "@/lib/important-update";
-import { announcementLink, knownLinks, namesExamCity, newsPurpose, purposeOfLink } from "@/lib/link-purpose";
+import { announcementLink, isUnclearDocument, knownLinks, namesExamCity, newsPurpose, purposeOfLink } from "@/lib/link-purpose";
 import { isAggregatorHost } from "@/lib/public-link-labels";
 
 export interface StoredLink { type: string; label: string; url: string; official: boolean; savedFrom?: string; appliesTo?: string }
@@ -43,10 +47,11 @@ const family = (p: LinkPurpose): LinkPurpose => (p === "CUT_OFF" || p === "MERIT
 /** Whether a stored link is of the sort wanted. Only links marked official count where the page shows only those. */
 function serves(l: StoredLink, as: LinkPurpose): boolean {
   const purpose = purposeOfLink(l);
+  // Saved as one thing while its label or address says another: never a button (an exam city says so itself).
+  if (as !== "EXAM_CITY" && isUnclearDocument(l)) return false;
   switch (as) {
     case "EXAM_CITY": return l.official && (purpose === "EXAM_CITY" || (l.type === "ADMIT_CARD" && namesExamCity(l.label)));
-    // UNCLEAR: its label says admit card and its address says exam city.
-    case "ADMIT_CARD": return l.type === "ADMIT_CARD" && purpose !== "EXAM_CITY" && purpose !== "UNCLEAR";
+    case "ADMIT_CARD": return l.type === "ADMIT_CARD" && purpose !== "EXAM_CITY";
     case "RESULT": return l.type === "RESULT";
     case "CUT_OFF": return l.type === "RESULT" || (l.type === "CUT_OFF" && l.official);
     case "ANSWER_KEY": return l.type === "ANSWER_KEY" && l.official;
@@ -125,7 +130,8 @@ function ownWords(raw: string, stages: readonly string[]): Set<string> {
 
 // ─── Settling it ──────────────────────────────────────────
 
-interface Context { stages: readonly ExamStage[]; names: string[]; posts: Set<string> }
+/** `tests`: the stages that select candidates (not a result or training date), each with the marks of its name. */
+interface Context { stages: readonly ExamStage[]; tests: Array<{ stage: ExamStage; marks: Marks }>; names: string[]; posts: Set<string> }
 interface Described { stage: Marks; other: Marks; words: Set<string>; post: Set<string> }
 interface News extends Described { u: UpdateRecord; as: LinkPurpose; purpose: LinkPurpose; recorded: boolean; url?: string }
 interface Candidate { url: string; links: Array<Described & { purpose: LinkPurpose }> }
@@ -137,7 +143,7 @@ function describe(raw: string, ctx: Context): Described {
 
 function describeNews(u: UpdateRecord, as: LinkPurpose, ctx: Context): News {
   const title = describe(u.title ?? "", ctx);
-  const isStage = !!u.field && ctx.names.includes(plain(u.field));
+  const isStage = !!u.field && ctx.stages.some((s) => plain(s.name) === plain(u.field!));
   const stageName = u.event?.stage ?? (isStage ? u.field : undefined);
   const fromStage = stageName ? marksOf(stageName, ctx.names).stage : undefined;
   // The stage recorded with the update says which one it is about; its title may also name the next one.
@@ -168,6 +174,40 @@ function names(news: News, link: Described): boolean {
   return [...news.other.keys()].some((d) => same("other", d)) || (news.post.size > 0 && link.post.size > 0);
 }
 
+const steps = (m: Marks) => [...(m.get("step") ?? [])];
+/** The job's stages that can have a document of this sort: an interview has no answer key and no exam city. */
+function stagesWith(as: LinkPurpose, ctx: Context): Context["tests"] {
+  const none: string[] = as === "ANSWER_KEY" ? ["interview", "skill", "physical", "medical", "documents"] : as === "EXAM_CITY" ? ["interview", "physical", "medical", "documents"] : [];
+  return ctx.tests.filter((t) => !steps(t.marks).some((s) => none.includes(s)));
+}
+const isWritten = (m: Marks) => !steps(m).some((s) => s !== "prelims" && s !== "mains");
+const sharesStage = (a: Marks, b: Marks) => [...a].some(([d, v]) => { const o = b.get(d); return !!o && shares(v, o); });
+
+/** Whether another stage of this recruitment could have a link of this sort too, so that one must say whose it is. */
+function anotherStage(news: News, candidates: readonly Candidate[], ctx: Context): boolean {
+  if (news.as !== "EXAM_CITY" && news.as !== "ADMIT_CARD" && news.as !== "ANSWER_KEY" && family(news.as) !== "RESULT") return false;
+  const could = stagesWith(news.as, ctx);
+  if (could.length > 1) return true;
+  // The update or a label names a stage the job does not list, or one that is never the only one ("Tier-II", "Mains").
+  const other = (named: Marks): boolean => named.size > 0 && (could.length === 1
+    ? !sharesStage(named, could[0].marks) && !([...named.keys()].every((d) => d === "mode") && isWritten(could[0].marks))
+    : ["tier", "phase", "stage", "cbt", "round"].some((d) => named.has(d)) || steps(named).some((s) => s === "prelims" || s === "mains"));
+  return other(news.stage) || candidates.some((c) => c.links.some((l) => other(l.stage)));
+}
+
+/** The label shows it is this update's stage: it names it, or the job's only written test, or both are the final result. */
+function showsStage(news: News, link: Described, ctx: Context): boolean {
+  if (conflict(news, link)) return false;
+  if (family(news.as) === "RESULT" && news.other.get("version")?.has("final") && link.other.get("version")?.has("final")) return true;
+  if ([...news.stage.keys()].some((d) => d !== "mode") && names(news, link)) return true;
+  return !!news.stage.get("mode") && !!link.stage.get("mode") && ctx.tests.filter((t) => isWritten(t.marks)).length <= 1;
+}
+
+/** The update names a later one of a numbered or two-part kind, and the link does not say which it is. */
+const namesLaterOne = (news: News, c: Candidate): boolean => c.links.every((l) =>
+  ([...(news.other.get("list") ?? [])].some((v) => Number(v) > 1) && !l.other.has("list"))
+  || (news.as === "ANSWER_KEY" && !!news.other.get("version")?.has("final") && !l.other.has("version")));
+
 /** Two updates telling of the same event ("Tier-I: result declared", written by the stage change, and one by hand). */
 function sameNews(a: News, b: News): boolean {
   if (conflict(a, b)) return false;
@@ -176,26 +216,28 @@ function sameNews(a: News, b: News): boolean {
   return a.stage.size === 0 && b.stage.size === 0 && equal(a.words, b.words);
 }
 
-function belongs(news: News, candidates: Candidate[], all: News[]): Candidate | null {
+function belongs(news: News, candidates: Candidate[], all: News[], ctx: Context): Candidate | null {
   // 1. The update's own address is one of these links.
   const own = candidates.find((c) => c.url === news.url);
   if (own) return own;
   // The body's website and the notification are the whole recruitment's, not one update's: the page's own one.
   if (news.as === "NOTIFICATION" || news.as === "WEBSITE") return candidates[0] ?? null;
 
-  const possible = candidates.filter((c) => c.links.some((l) => !conflict(news, l)));
+  const staged = anotherStage(news, candidates, ctx);
+  const possible = candidates.filter((c) => c.links.some((l) => (staged ? showsStage(news, l, ctx) : !conflict(news, l))));
   const rivals = all.filter((o) => o !== news && family(o.as) === family(news.as) && !sameNews(o, news));
   // 2. The label names it.
-  const named = possible.filter((c) => c.links.some((l) => names(news, l)));
+  const named = staged ? possible : possible.filter((c) => c.links.some((l) => names(news, l)));
   if (named.length === 1) return named[0];
   // 3. The only link of its kind. An application page serves the whole recruitment.
   if (candidates.length === 1 && possible.length === 1) {
     const [only] = possible;
     if (news.as === "APPLY") return only;
     const elsewhere = news.stage.size > 0 && only.links.every((l) => l.stage.size > 0 && ![...news.stage.keys()].some((d) => l.stage.has(d)));
-    if (elsewhere || rivals.some((o) => o.url === only.url)) return null;
-    // Several updates and one link that does not say whose it is: only for an update recorded as using the job's link.
-    return rivals.length === 0 || news.u.action !== undefined ? only : null;
+    if (elsewhere || namesLaterOne(news, only) || rivals.some((o) => o.url === only.url)) return null;
+    // Several updates and one link that does not say whose it is: only for an update recorded as using the job's link,
+    // and not when the other update is plainly about another one (list 1 and list 2).
+    return rivals.length === 0 || (news.u.action !== undefined && !rivals.some((o) => conflict(news, o))) ? only : null;
   }
   // Several could be it: told apart by the sort of list ("merit list", "cut-off"), then by the post.
   const pool = named.length > 0 ? named : possible;
@@ -216,12 +258,21 @@ function belongs(news: News, candidates: Candidate[], all: News[]): Candidate | 
 const lastDay = (s: ExamStage) => (s.dateIso && s.dateEndIso && s.dateEndIso > s.dateIso ? s.dateEndIso
   : /\d.*(?:[–—-]|\bto\b|,|&|\band\b).*\d/.test(s.dateDisplay ?? "") ? undefined : s.dateIso);
 
-/** The last day of the stage an admit card or exam city link is for, when its label names one with a known date. */
-function usableUntil(c: Candidate, ctx: Context): string | undefined {
-  const days = c.links.map((l) => {
-    const hits = ctx.stages.filter((s) => { const m = marksOf(s.name, ctx.names).stage; return [...m].some(([d, v]) => { const o = l.stage.get(d); return d !== "mode" && !!o && equal(v, o); }); });
-    return hits.length === 1 ? lastDay(hits[0]) : undefined;
-  });
+/** The stage an admit card or exam city link is for: the one its label names, else the update's, else the job's only one. */
+function stageFor(news: News, l: Described, ctx: Context): ExamStage | undefined {
+  const one = (marks: Marks) => { const hits = ctx.tests.filter((t) => [...t.marks].some(([d, v]) => { const o = marks.get(d); return d !== "mode" && !!o && equal(v, o); })); return hits.length === 1 ? hits[0].stage : undefined; };
+  const says = (marks: Marks) => [...marks.keys()].some((d) => d !== "mode");
+  if (says(l.stage)) return one(l.stage);
+  if (says(news.stage)) return one(news.stage);
+  return ctx.tests.length === 1 ? ctx.tests[0].stage : undefined;
+}
+
+const HELD: ReadonlySet<string> = new Set(["CONDUCTED", "RESULT_DECLARED"]);
+/** Until when an admit card or exam city link can be used, when that is known; "over" once its stage is marked held. */
+function usableUntil(news: News, c: Candidate, ctx: Context): string | undefined | "over" {
+  const stages = c.links.map((l) => stageFor(news, l, ctx));
+  if (stages.length > 0 && stages.every((s) => !!s && HELD.has(s.status))) return "over";
+  const days = stages.map((s) => (s ? lastDay(s) : undefined));
   return days.length > 0 && days.every((d): d is string => !!d) ? [...days].sort().at(-1) : undefined;
 }
 
@@ -236,7 +287,10 @@ export interface UpdateLinkInput {
 
 /** For every current update that may have a button: the link that belongs to it, by the update's id. */
 export function linksOfUpdates(job: UpdateLinkInput): Record<string, UpdateLink> | undefined {
-  const ctx: Context = { stages: job.stages, names: [...new Set(job.stages.map((s) => plain(s.name)).filter(Boolean))], posts: new Set() };
+  // A stage saved without its class is told by its name.
+  const tests = job.stages.filter((s) => isSelectionStage(s.kind ? s : { kind: classifyStageName(s.name) }));
+  const ctx: Context = { stages: job.stages, tests: [], names: [...new Set(tests.map((s) => plain(s.name)).filter(Boolean))], posts: new Set() };
+  ctx.tests = tests.map((stage) => ({ stage, marks: marksOf(stage.name, ctx.names).stage }));
   ctx.posts = new Set((job.posts ?? []).flatMap((p) => [...ownWords(p, ctx.names)]));
   const all = currentUpdates(job.updates).flatMap((u) => { const as = wantedBy(u); return as ? [describeNews(u, as, ctx)] : []; });
   const usable = job.links.filter((l) => !l.savedFrom && /^https?:\/\//i.test(l.url));
@@ -250,10 +304,10 @@ export function linksOfUpdates(job: UpdateLinkInput): Record<string, UpdateLink>
       const had = candidates.find((c) => c.url === l.url);
       if (had) had.links.push(d); else candidates.push({ url: l.url, links: [d] });
     }
-    const hit = belongs(news, candidates, all);
+    const hit = belongs(news, candidates, all, ctx);
     if (hit) {
-      const until = news.as === "ADMIT_CARD" || news.as === "EXAM_CITY" ? usableUntil(hit, ctx) : undefined;
-      out[news.u.id] = { as: news.as, url: hit.url, ...(until ? { until } : {}) };
+      const until = news.as === "ADMIT_CARD" || news.as === "EXAM_CITY" ? usableUntil(news, hit, ctx) : undefined;
+      out[news.u.id] = until === "over" ? { as: news.as } : { as: news.as, url: hit.url, ...(until ? { until } : {}) };
       continue;
     }
     // 4. The update's own address, on an official site, named by the update as the thing itself.

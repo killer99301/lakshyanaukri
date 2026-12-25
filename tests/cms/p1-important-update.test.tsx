@@ -23,10 +23,11 @@ const STAGES: ExamStage[] = [
   { name: "Tier-II", order: 2, status: "ADMIT_CARD_OUT", kind: "SELECTION", dateIso: "2097-03-06", certainty: "CONFIRMED" },
   { name: "Interview", order: 3, status: "SCHEDULED", kind: "SELECTION", dateIso: "2097-04-20", certainty: "TENTATIVE" },
 ];
+// Three stages: each link names its own, or no update may use it (update-links.ts, 26 Dec 2026).
 const LINKS: CmsRecruitmentLink[] = [
   { type: "APPLY_ONLINE", label: "Apply", url: "https://tpb.example.gov.in/apply", official: true },
-  { type: "ADMIT_CARD", label: "Admit card", url: "https://tpb.example.gov.in/admit", official: true },
-  { type: "RESULT", label: "Result", url: "https://tpb.example.gov.in/result", official: true },
+  { type: "ADMIT_CARD", label: "Tier-II admit card", url: "https://tpb.example.gov.in/admit", official: true },
+  { type: "RESULT", label: "Tier-I result", url: "https://tpb.example.gov.in/result", official: true },
 ];
 let n = 0;
 const ann = (date: string, title: string, over: Partial<UpdateRecord> = {}): UpdateRecord =>
@@ -151,7 +152,7 @@ test("P11 one block only, replacing the old 'newest announcement' banner; the ea
 });
 
 test("P16 links say where they go: 'Official notice' only on the recruiting body's own site; a third-party source is named by its host; an aggregator is never the button", () => {
-  const official = { ...page([{ ...ADMIT2, sourceUrl: "https://www.ibps.in/notice.pdf" }], { links: [...LINKS.filter((l) => l.type !== "ADMIT_CARD"), { type: "ADMIT_CARD", label: "Admit card", url: "https://www.ibps.in/admit", official: true }] }), organizationId: "ibps" } as Opportunity;
+  const official = { ...page([{ ...ADMIT2, sourceUrl: "https://www.ibps.in/notice.pdf" }], { links: [...LINKS.filter((l) => l.type !== "ADMIT_CARD"), { type: "ADMIT_CARD", label: "Tier-II admit card", url: "https://www.ibps.in/admit", official: true }] }), organizationId: "ibps" } as Opportunity;
   const p = pickImportantUpdate(official, NOW)!;
   assert.deepEqual([p.action?.official, p.notice?.official, p.action?.host], [true, true, "ibps.in"]);
   const html = header(official);
@@ -160,7 +161,7 @@ test("P16 links say where they go: 'Official notice' only on the recruiting body
   const tp = header(thirdParty);
   assert.ok(tp.includes("Source: news.example.com") && !tp.includes("Official notice"), "a third-party notice is a source, not 'official'");
   assert.ok(tp.includes("Opens tpb.example.gov.in") && !tp.includes("Official site ·"), "a host not on the trusted list is named, not called official");
-  const agg = pick([ADMIT2], { links: [...LINKS.filter((l) => l.type !== "ADMIT_CARD"), { type: "ADMIT_CARD", label: "Admit card", url: "https://www.sarkariresult.com/x", official: false }] })!;
+  const agg = pick([ADMIT2], { links: [...LINKS.filter((l) => l.type !== "ADMIT_CARD"), { type: "ADMIT_CARD", label: "Tier-II admit card", url: "https://www.sarkariresult.com/x", official: false }] })!;
   assert.equal(agg.action, undefined, "an aggregator page is never the download button");
 });
 

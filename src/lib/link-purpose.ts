@@ -96,6 +96,10 @@ function aboutNotice(text: string, purpose: LinkPurpose): boolean {
   return before !== undefined && !NAMED.some(([, re]) => re.test(before));
 }
 
+/** What a candidate opens to get an admit card, a result or an answer key. A merit list and cut-offs come with results. */
+const documentKind = (p: LinkPurpose | null): "ADMIT_CARD" | "RESULT" | "ANSWER_KEY" | null =>
+  p === "MERIT_LIST" || p === "CUT_OFF" || p === "RESULT" ? "RESULT" : p === "ADMIT_CARD" || p === "ANSWER_KEY" ? p : null;
+
 const cityOnly = (raw: string): boolean => { const t = raw.replace(NOT_CARD, " "); return CITY.test(t) && !CARD.test(t); };
 
 /** The words name an exam city, alone or together with the admit card. */
@@ -118,6 +122,24 @@ function purposeInAddress(url: string): LinkPurpose | null {
   return p === "ADMIT_CARD" || p === "RESULT" || p === "APPLY" || p === "NOTIFICATION" ? null : p;
 }
 
+/** The document these words name. "Candidates admitted to the interview" names no admit card. */
+const documentNamed = (raw: string) => documentKind(purposeInWords(raw.replace(/\badmitted\b/gi, " ")));
+
+/** The document the end of an address names (its last part and query); folders such as /results/ hold everything. */
+function documentInAddress(url: string): ReturnType<typeof documentKind> {
+  try {
+    const u = new URL(url);
+    return documentNamed(addressWords(`${u.origin}/${u.pathname.split("/").filter(Boolean).at(-1) ?? ""}${u.search}`));
+  } catch { return null; }
+}
+
+/** Saved as one document (an admit card, a result, an answer key) while its label or its address names another. */
+function contradicts(link: { type: string; label: string; url: string }): boolean {
+  const as = documentKind(link.type as LinkPurpose);
+  if (!as) return false;
+  return [documentNamed(link.label ?? ""), documentInAddress(link.url)].some((named) => named !== null && named !== as);
+}
+
 const isDocument = (url: string): boolean => isPdfAddress(url) || /\.(?:docx?|jpe?g|png)(?:$|[?#])/i.test(url);
 const isFrontPage = (url: string): boolean => { try { const u = new URL(url); return /^\/*(?:index\.\w+)?$/i.test(u.pathname) && !u.search && !u.hash; } catch { return false; } };
 
@@ -127,6 +149,7 @@ const isFrontPage = (url: string): boolean => { try { const u = new URL(url); re
 export function purposeOfLink(link: { type: string; label: string; url: string }): LinkPurpose {
   const label = link.label ?? "";
   const words = purposeInWords(label);
+  if (contradicts(link)) return "UNCLEAR";
   switch (link.type) {
     case "OFFICIAL_NOTIFICATION": return "NOTIFICATION";
     case "CORRIGENDUM": return "CORRIGENDUM";
@@ -152,6 +175,13 @@ export function purposeOfLink(link: { type: string; label: string; url: string }
     default: return words ?? purposeInAddress(link.url) ?? "UNCLEAR";
   }
 }
+
+/**
+ * A link saved as an admit card, a result, an answer key or cut-offs whose label or address says it is something else.
+ * It is never a button and never listed as one of these (owner, 26 Dec 2026).
+ */
+export const isUnclearDocument = (link: { type: string; label: string; url: string }): boolean =>
+  documentKind(link.type as LinkPurpose) !== null && purposeOfLink(link) === "UNCLEAR";
 
 // ─── An announcement's own link ───────────────────────────
 
@@ -197,6 +227,8 @@ function settle(url: string, stored: readonly LinkPurpose[], own: LinkPurpose): 
   if (!isCandidateAction(own)) return own;
   if (isFrontPage(url)) return "WEBSITE";
   if (own === "ADMIT_CARD" && cityOnly(address)) return "UNCLEAR";
+  const named = documentInAddress(url), claimed = documentKind(own);
+  if (named && claimed && named !== claimed) return "UNCLEAR";
   // The page where one logs in is not a file: a file here is the notice that announces it.
   if ((own === "ADMIT_CARD" || own === "EXAM_CITY" || own === "APPLY") && isDocument(url)) return "NOTICE";
   return NOTICE_WORD.test(address) ? "NOTICE" : own;
@@ -223,7 +255,8 @@ function nameLink(job: JobLinks, url: string, own: LinkPurpose, unlessKnown: rea
   const known = job.linkPurposes?.[url];
   const confirmed = known?.official === true || originFor(job.organizationId ?? "", host).role === "AUTHORITY";
   const official = confirmed || (host !== null && GOVERNMENT_HOST.test(host));
-  const purpose = settle(url, known?.purposes ?? unlessKnown, own);
+  // What the editor saved contradicts itself, so the news cannot settle it either (an exam city says so in its address).
+  const purpose = known?.unclear && own !== "EXAM_CITY" ? "UNCLEAR" : settle(url, known?.purposes ?? unlessKnown, own);
   return { url, purpose, label: linkLabel(purpose, { url, official }), official, confirmed };
 }
 
@@ -269,5 +302,6 @@ export function knownLinks(
     if (!had.purposes.includes(p)) had.purposes.push(p);
     if (l.official) had.official = true;
   }
+  for (const [url, k] of Object.entries(out)) if (k.purposes.every((p) => p === "UNCLEAR") && links.some((l) => l.url === url && isUnclearDocument(l))) k.unclear = true;
   return Object.keys(out).length > 0 ? out : undefined;
 }

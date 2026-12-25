@@ -26,10 +26,11 @@ const STAGES: ExamStage[] = [
   { name: "Tier-II", order: 2, status: "ADMIT_CARD_OUT", kind: "SELECTION", dateIso: "2097-03-06", certainty: "CONFIRMED" },
   { name: "Interview", order: 3, status: "SCHEDULED", kind: "SELECTION", dateIso: "2097-04-20", certainty: "TENTATIVE" },
 ];
+// Three stages: each link names its own, or no update may use it (update-links.ts, 26 Dec 2026).
 const LINKS: CmsRecruitmentLink[] = [
   { type: "APPLY_ONLINE", label: "Apply", url: "https://r3.example.gov.in/apply", official: true },
-  { type: "ADMIT_CARD", label: "Admit card", url: "https://r3.example.gov.in/admit", official: true },
-  { type: "RESULT", label: "Result", url: "https://r3.example.gov.in/result", official: true },
+  { type: "ADMIT_CARD", label: "Tier-II admit card", url: "https://r3.example.gov.in/admit", official: true },
+  { type: "RESULT", label: "Tier-I result", url: "https://r3.example.gov.in/result", official: true },
 ];
 let n = 0;
 const ann = (date: string, title: string, over: Partial<UpdateRecord> = {}): UpdateRecord =>

@@ -23,7 +23,7 @@ import type { CmsRecruitmentLink, RecruitmentRecord } from "@/types/recruitment-
 import type { ExamStage } from "@/types";
 import { formatDate } from "@/lib/utils";
 import { isSelectionStage } from "@/lib/exam-stage-kind";
-import { purposeOfLink } from "@/lib/link-purpose";
+import { isUnclearDocument, purposeOfLink } from "@/lib/link-purpose";
 
 export type AttentionLevel = "NOW" | "SOON" | "WATCH" | "CHECK";
 
@@ -67,6 +67,12 @@ const dayNumber = (iso: string | null | undefined): number | null => {
 export function todayInIndia(now: Date = new Date()): string {
   return new Date(now.getTime() + 5.5 * 3_600_000).toISOString().slice(0, 10);
 }
+
+/** The Indian calendar day of a saved moment: a save at 1 a.m. in India is today's, though it is still yesterday in UTC. */
+const savedDay = (at: string): number | null => {
+  const t = Date.parse(at);
+  return dayNumber(Number.isNaN(t) ? at : todayInIndia(new Date(t)));
+};
 
 const days = (n: number) => `${n} day${n === 1 ? "" : "s"}`;
 const inDays = (n: number) => (n === 0 ? "today" : n === 1 ? "tomorrow" : `in ${n} days`);
@@ -131,10 +137,12 @@ export function attentionFor(record: RecruitmentRecord, todayIso: string): Atten
   const add = (level: AttentionLevel, code: AttentionItem["code"], message: string) => items.push({ level, code, message });
 
   const stages: ExamStage[] = [...(record.examStages ?? [])].sort((a, b) => a.order - b.order);
-  const hasLink = (type: string) => record.links.some((l) => l.type === type);
+  // A link whose label or address says it is something else is not on the public page, so it does not count here.
+  const hasLink = (type: string) => record.links.some((l) => l.type === type && !isUnclearDocument(l));
+  const hiddenLink = (type: string) => (record.links.some((l) => l.type === type && isUnclearDocument(l)) ? " One is saved but not shown to the public: its label and its address name different things." : "");
   const hasCitySlip = record.links.some(isCitySlip);
-  const hasAdmitCard = record.links.some((l) => l.type === "ADMIT_CARD" && !isCitySlip(l));
-  const updated = dayNumber(record.updatedAt);
+  const hasAdmitCard = record.links.some((l) => l.type === "ADMIT_CARD" && !isCitySlip(l) && !isUnclearDocument(l));
+  const updated = savedDay(record.updatedAt);
 
   // Saved changes the public cannot see yet.
   if (record.draftState !== "PUBLISHED" && updated != null && today - updated >= 1) {
@@ -195,9 +203,9 @@ export function attentionFor(record: RecruitmentRecord, todayIso: string): Atten
         // Critical is for exams and other selection stages, not for a result or a training date.
         const level = away <= 3 && isSelectionStage(stage) ? "NOW" : "SOON";
         const what = `${stage.name} ${starts} (${when}${tentative ? "; official notice says tentative" : ""})`;
-        add(level, "EXAM_NEAR_NO_ADMIT_CARD", hasCitySlip
+        add(level, "EXAM_NEAR_NO_ADMIT_CARD", (hasCitySlip
           ? `${what}. The city slip link is there, but there is no admit card link. Check whether the admit card is out.`
-          : `${what} and there is no admit card link. Check whether the admit card is out.`);
+          : `${what} and there is no admit card link. Check whether the admit card is out.`) + hiddenLink("ADMIT_CARD"));
         // The city slip comes first and matters only until the admit card is due, so it is never critical.
         if (!hasCitySlip && away > 3 && mayHaveCitySlip(stage)) {
           add("SOON", "EXAM_NEAR_NO_CITY_SLIP", `${stage.name}: no exam city slip link either. Check whether the slip is out; not every exam has one.`);
@@ -216,7 +224,7 @@ export function attentionFor(record: RecruitmentRecord, todayIso: string): Atten
   const resultIso = record.dates.resultDate?.value ?? null;
   const result = dayNumber(resultIso);
   if (result != null && result <= today && !hasLink("RESULT") && !stages.some((s) => s.status === "RESULT_DECLARED")) {
-    add("CHECK", "RESULT_DATE_PASSED", `The result was dated ${formatDate(resultIso!)} and there is no result link. Check whether it is out.`);
+    add("CHECK", "RESULT_DATE_PASSED", `The result was dated ${formatDate(resultIso!)} and there is no result link. Check whether it is out.${hiddenLink("RESULT")}`);
   }
 
   // Still running, but nobody has touched it for three weeks.

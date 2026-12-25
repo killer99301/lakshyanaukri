@@ -43,7 +43,7 @@ interface RecruitmentRow {
   slug: string;
   draft_state: string;
   record_revision: string;
-  published_at: string | null;
+  published_at: Date | string | null;
   last_published_revision: string | null;
   identity: unknown;
   dates: unknown;
@@ -64,11 +64,14 @@ interface RecruitmentRow {
   classification: unknown;
   provenance: unknown;
   updates: unknown;
-  created_at: string;
-  updated_at: string;
+  created_at: Date | string;
+  updated_at: Date | string;
   created_by: string | null;
   updated_by: string | null;
 }
+
+/** The database driver gives a timestamp as a Date; a record holds ISO text, which the admin's date rules read. */
+const isoText = (at: Date | string): string => (at instanceof Date ? at.toISOString() : at);
 
 function rowToRecord(row: RecruitmentRow): RecruitmentRecord {
   return {
@@ -76,7 +79,7 @@ function rowToRecord(row: RecruitmentRow): RecruitmentRecord {
     slug:                   row.slug,
     draftState:             row.draft_state as DraftState,
     recordRevision:         row.record_revision,
-    publishedAt:            row.published_at ?? undefined,
+    publishedAt:            row.published_at == null ? undefined : isoText(row.published_at),
     lastPublishedRevision:  row.last_published_revision ?? undefined,
     takenDown:              (row.taken_down as RecruitmentRecord["takenDown"]) ?? undefined,
     identity:               row.identity as RecruitmentRecord["identity"],
@@ -97,8 +100,8 @@ function rowToRecord(row: RecruitmentRow): RecruitmentRecord {
     classification:         row.classification as RecruitmentRecord["classification"],
     provenance:             row.provenance as Provenance,
     updates:                (row.updates as RecruitmentRecord["updates"]) ?? [],
-    createdAt:              row.created_at,
-    updatedAt:              row.updated_at,
+    createdAt:              isoText(row.created_at),
+    updatedAt:              isoText(row.updated_at),
     createdBy:              row.created_by ?? undefined,
     updatedBy:              row.updated_by ?? undefined,
   };

@@ -351,7 +351,12 @@ export type LinkPurpose =
   | "WEBSITE" | "UNCLEAR";
 
 /** What a job's stored links say about one address on its page. */
-export interface KnownLink { purposes: LinkPurpose[]; official: boolean }
+export interface KnownLink {
+  purposes: LinkPurpose[];
+  official: boolean;
+  /** Saved as an admit card, a result or an answer key while its label or address says something else. */
+  unclear?: true;
+}
 
 /** The link one update's button opens (lib/update-links.ts works it out; never stored). */
 export interface UpdateLink {
@@ -359,7 +364,7 @@ export interface UpdateLink {
   as: LinkPurpose;
   /** The link that belongs to this update. Absent when none does, or when it is not certain which. */
   url?: string;
-  /** An admit card or exam city link: the last day of the stage its label names. */
+  /** An admit card or exam city link: the last day of the stage it is for, when known. */
   until?: string;
   /** The job has no such link for this update yet. */
   missing?: true;

@@ -39,7 +39,7 @@ import { fieldDef } from "@/lib/cms/importer/fields";
 import { isAggregatorHost } from "@/lib/public-link-labels";
 import { hostOf } from "@/lib/cms/importer/trusted-domains";
 import { feeOverlaps } from "@/lib/cms/importer/fee-table";
-import { knownLinks, purposeOfLink } from "@/lib/link-purpose";
+import { isUnclearDocument, knownLinks, purposeOfLink } from "@/lib/link-purpose";
 import { linksOfUpdates } from "@/lib/update-links";
 
 /** U5: the same portal twice (case, "www.", a trailing slash) is one portal. */
@@ -210,8 +210,8 @@ export function snapshotToGovernmentRecruitment(
     website:      linkByType("OFFICIAL_WEBSITE") ?? "",
     correction:   linkByType("CORRIGENDUM"),
     // An exam city slip saved as an admit card is never "the" admit card.
-    admitCard:    snapshot.links.find((l) => l.type === "ADMIT_CARD" && !l.savedFrom && purposeOfLink(l) !== "EXAM_CITY")?.url,
-    result:       linkByType("RESULT"),
+    admitCard:    snapshot.links.find((l) => l.type === "ADMIT_CARD" && !l.savedFrom && purposeOfLink(l) !== "EXAM_CITY" && !isUnclearDocument(l))?.url,
+    result:       snapshot.links.find((l) => l.type === "RESULT" && !l.savedFrom && !isUnclearDocument(l))?.url,
   };
   // Which link each update's button opens: its own, never just the first of that kind.
   const updateLinks = linksOfUpdates({

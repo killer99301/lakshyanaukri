@@ -12,10 +12,12 @@
 //
 // An exam city slip is not an admit card, however it was saved (there is no link type for it): it is shown on its
 // own job's page as "Exam city" and never on the admit card lists (owner, 25 Dec 2026).
+// A link whose type, label and address disagree about what it is (an "admit card" at an answer key's address) is
+// listed nowhere: a visitor would be told it is something it may not be. The admin's Needs attention list says so.
 
 import type { PublishedRecruitmentSnapshot } from "@/lib/cms/projector";
 import { readPublicData } from "@/lib/public-data-error";
-import { purposeOfLink } from "@/lib/link-purpose";
+import { isUnclearDocument, purposeOfLink } from "@/lib/link-purpose";
 import type { LinkPurpose } from "@/types";
 
 export type LifecycleKind = "result" | "admitCard" | "answerKey";
@@ -83,6 +85,7 @@ export function lifecycleLinksOf(snap: PublishedRecruitmentSnapshot): LifecycleL
     const savedCopy = savedCopyOf(link);
     if (!link.official && !savedCopy) return;
     if (link.type === "ADMIT_CARD") savedAsAdmitCard = true;
+    if (isUnclearDocument(link)) return;
     out.push({
       id: `${snap.id}-${index}`,
       kind,

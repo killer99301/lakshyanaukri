@@ -192,8 +192,9 @@ export function announcementAction(job: Opportunity, c: Pick<ClassifiedAnnouncem
   if (expired || isAggregatorHost(hostOf(url))) return {};
   // The update's own address, when the job does not store it, is named by the update; a stored link by what it is.
   const stored = job.type === "government" && !!job.linkPurposes?.[url];
-  const label = stored ? jobLink(job, url, as).label : announcementLink(job, c.u)?.label;
-  return label ? { action: { label, url } } : {};
+  const link = stored ? jobLink(job, url, as) : announcementLink(job, c.u);
+  // Never a button whose words cannot say what it opens.
+  return link && link.purpose !== "UNCLEAR" ? { action: { label: link.label, url } } : {};
 }
 
 /** A short status for an announcement's kind ("Admit card out", "Postponed"…). */

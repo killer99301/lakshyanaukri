@@ -22,6 +22,8 @@
 //  AT16  the four groups, in order, each with only its own items
 //  AT17  the city slip and the admit card are asked for separately; a slip never counts as the card
 //  AT18  an unconfirmed past stage never sits with the urgent items
+//  AT19  the day of the last save is the Indian one
+//  AT20  a link whose label and address disagree is not on the public page, so it does not count
 // ═══════════════════════════════════════════════════════════
 
 import { suite, test, assert } from "../intelligence/suite";
@@ -85,6 +87,12 @@ test("AT03 saved changes that are not republished are flagged from the next day"
   assert.match(items[0].message, /2 days ago/);
   // Edited today: still being worked on.
   assert.deepEqual(codes(live({ draftState: "DRAFT", close: "2026-11-15", updatedAt: "2026-10-08T03:00:00.000Z" })), []);
+});
+
+test("AT19 the day of the last save is the Indian one", () => {
+  const edited = (updatedAt: string) => codes(live({ draftState: "DRAFT", close: "2026-11-15", updatedAt }));
+  assert.deepEqual(edited("2026-10-07T19:30:00.000Z"), [], "1 a.m. on 8 October in India: saved today");
+  assert.deepEqual(edited("2026-10-07T18:00:00.000Z"), ["EDITS_NOT_LIVE"], "11.30 p.m. on 7 October in India: saved yesterday");
 });
 
 test("AT04 closing in three days or fewer; not before, not after", () => {
@@ -265,6 +273,13 @@ test("AT17 the city slip and the admit card are asked for separately; a slip nev
   assert.deepEqual(found(exam([]), "2026-10-15"), [["NOW", CARD]]);
   assert.deepEqual(found(exam([], { name: "Document Verification & Interview" })), [["SOON", CARD]]);
   assert.deepEqual(found(exam([], { certainty: "TENTATIVE" })), [["WATCH", "TENTATIVE_DATE_NEAR"]]);
+});
+
+test("AT20 a link the public page does not show, because its label and address name different things, does not count", () => {
+  const near = live({ stages: [stage({ dateIso: "2026-10-10" })], links: [{ ...admitCard, url: "https://ssc.gov.in/files/answer-key.pdf" }] });
+  assert.deepEqual(codes(near), ["EXAM_NEAR_NO_ADMIT_CARD"]);
+  assert.match(attentionFor(near, TODAY)[0].message, /One is saved but not shown to the public/);
+  assert.deepEqual(codes(live({ stages: [stage({ dateIso: "2026-10-10" })], links: [admitCard] })), []);
 });
 
 test("AT18 an unconfirmed past stage never sits with the urgent items, on the list or in the morning message", () => {
