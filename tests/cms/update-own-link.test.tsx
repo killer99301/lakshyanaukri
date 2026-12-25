@@ -99,6 +99,7 @@ test("OL05 exam city: its own link per stage, never the admit card, and never fo
   ] });
   assert.deepEqual(Object.values(got), ["Check exam city /city2", "Check exam city /city1", "Download admit card /a1"]);
   assert.equal(one(upd("CBT-1 admit cards out", "ADMIT_CARD", "CBT-1"), { stages, links: links.slice(1) }), null);
+  assert.equal(one(upd("CBT-1 admit cards out", "ADMIT_CARD", "CBT-1"), { stages, links: [L("ADMIT_CARD", "Admit card", `${B}/ExamCityIntimation/login`)] }), null, "label and address disagree");
   assert.equal(one(upd("CBT-1 exam city out", "OTHER", "CBT-1"), { stages, links: links.slice(0, 1) }), null);
 });
 

@@ -45,7 +45,8 @@ function serves(l: StoredLink, as: LinkPurpose): boolean {
   const purpose = purposeOfLink(l);
   switch (as) {
     case "EXAM_CITY": return l.official && (purpose === "EXAM_CITY" || (l.type === "ADMIT_CARD" && namesExamCity(l.label)));
-    case "ADMIT_CARD": return l.type === "ADMIT_CARD" && purpose !== "EXAM_CITY";
+    // UNCLEAR: its label says admit card and its address says exam city.
+    case "ADMIT_CARD": return l.type === "ADMIT_CARD" && purpose !== "EXAM_CITY" && purpose !== "UNCLEAR";
     case "RESULT": return l.type === "RESULT";
     case "CUT_OFF": return l.type === "RESULT" || (l.type === "CUT_OFF" && l.official);
     case "ANSWER_KEY": return l.type === "ANSWER_KEY" && l.official;
