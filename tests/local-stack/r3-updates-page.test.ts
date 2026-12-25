@@ -72,6 +72,9 @@ expectChecks(S.E, ["E1 the admit card page lists the recorded admit card notices
     { id: "a-2", date: "2096-12-05", type: "EXAM_NOTICE", title: "Tier-I date confirmed", description: "Tier-I is on 10 Dec 2099.", event: { kind: "EXAM_DATE", stage: "Tier-I" } },
     { id: "a-3", date: "2097-01-10", type: "EXAM_NOTICE", title: "Tier-I admit card released", description: "The admit card is out.", event: { kind: "ADMIT_CARD", stage: "Tier-I" }, action: "ADMIT_CARD" },
   ], true);
+  // The wrong notice was public before it was corrected: a replaced one that never was is not listed (25 Dec 2026).
+  await pg.query(`INSERT INTO published_recruitments (recruitment_id, source_record_revision, snapshot, published_at)
+    SELECT recruitment_id, 'earlier', snapshot #- '{updates,0,superseded}', published_at - interval '1 day' FROM published_recruitments WHERE recruitment_id = $1 AND snapshot #>> '{updates,0,id}' = 'a-1'`, [A.id]);
   const B = await makeJob("beta", "TEST R3 Beta Recruitment 2097", [
     { id: "b-1", date: "2097-01-08", type: "POSTPONEMENT", title: "Beta written test postponed", description: "New date awaited.", event: { kind: "POSTPONEMENT" } },
   ], true);
