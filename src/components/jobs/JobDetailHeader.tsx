@@ -204,10 +204,9 @@ export const JobDetailHeader: React.FC<JobDetailHeaderProps> = ({
                       target="_blank"
                       rel="noopener noreferrer"
                       className="inline-flex items-center justify-center gap-1.5 px-4 py-3 rounded-2xl bg-slate-900 text-white font-bold text-sm hover:bg-slate-800 transition-colors cursor-pointer"
-                      title={notice.label}
                     >
                       <FileText className="h-4 w-4 text-orange-400" />
-                      <span>PDF Advt</span>
+                      <span>{notice.label}</span>
                     </a>
                   )}
                   {job.type === "government" && !job.links.notification && (
@@ -241,7 +240,7 @@ export const JobDetailHeader: React.FC<JobDetailHeaderProps> = ({
                       data-apply-kind="portals"
                       className="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-6 py-3 rounded-2xl bg-gradient-to-r from-[#EA580C] to-[#F95738] text-white font-extrabold text-sm shadow-md shadow-orange-500/20 hover:opacity-95 transition-all cursor-pointer"
                     >
-                      <span>Apply Online · {portals} portals</span>
+                      <span>Apply online · {portals} portals</span>
                     </a>
                   )}
                   {applyHref && !portals && (

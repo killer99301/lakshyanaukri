@@ -88,13 +88,13 @@ suite("Apply Online for SBI Fire, and nothing wider");
 const FIRE = { notificationNumber: "CRPD/SCO/2026-27/29" };
 test("EU08 SBI Fire's verified IBPS page: Apply Online on SBI Fire's job (its notification), never SBI's own site", () => {
   const w = publicLinkWords("sbi", "https://ibpsreg.ibps.in/sbiameoct26/", "apply", FIRE);
-  assert.equal(w.label, "Apply Online");
+  assert.equal(w.label, "Apply online");
   assert.equal(w.official, false);
   assert.equal(w.asApply, true);
   assert.equal(w.note, "Applications are taken on ibpsreg.ibps.in");
-  assert.equal(publicLinkWords("sbi", "https://ibpsreg.ibps.in/sbiameoct26", "apply", FIRE).label, "Apply Online", "without the final slash");
-  assert.equal(publicLinkWords("sbi", "https://ibpsreg.ibps.in/sbiameoct26/index.php", "apply", FIRE).label, "Apply Online", "a page under it");
-  assert.equal(publicLinkWords("sbi", "https://ibpsreg.ibps.in/sbiameoct26/", "apply", { notificationNumber: "Advt. No. CRPD/SCO/2026-27/29" }).label, "Apply Online", "the number written with its prefix");
+  assert.equal(publicLinkWords("sbi", "https://ibpsreg.ibps.in/sbiameoct26", "apply", FIRE).label, "Apply online", "without the final slash");
+  assert.equal(publicLinkWords("sbi", "https://ibpsreg.ibps.in/sbiameoct26/index.php", "apply", FIRE).label, "Apply online", "a page under it");
+  assert.equal(publicLinkWords("sbi", "https://ibpsreg.ibps.in/sbiameoct26/", "apply", { notificationNumber: "Advt. No. CRPD/SCO/2026-27/29" }).label, "Apply online", "the number written with its prefix");
 });
 test("EU08b D2: the same page on another SBI job, or with no notification number, stays neutral", () => {
   const label = (n: string | null | undefined) => publicLinkWords("sbi", "https://ibpsreg.ibps.in/sbiameoct26/", "apply", { notificationNumber: n }).label;
@@ -114,8 +114,8 @@ test("EU09 everything else stays as it was: other IBPS pages, other bodies, look
   assert.equal(neutral("sbi", "https://ibpsreg.ibps.in.example.com/sbiameoct26/"), "Application link", "a lookalike host");
   assert.equal(neutral("sbi", "http://ibpsreg.ibps.in/sbiameoct26/"), "Application link", "not https");
   assert.equal(publicLinkWords("sbi", "https://ibpsreg.ibps.in/sbiameoct26/", "website", FIRE).label, "Website link", "only the apply link");
-  assert.equal(neutral("lic-hfl", "https://nats.education.gov.in/x"), "Apply Online", "LIC HFL's application partner, as before");
-  assert.equal(neutral("sbi", "https://sbi.bank.in/web/careers"), "Apply Online", "SBI's own site, as before");
+  assert.equal(neutral("lic-hfl", "https://nats.education.gov.in/x"), "Apply online", "LIC HFL's application partner, as before");
+  assert.equal(neutral("sbi", "https://sbi.bank.in/web/careers"), "Apply online", "SBI's own site, as before");
   assert.equal(neutral("ibps", "https://www.adda247.com/jobs/x"), "Other link", "an aggregator, as before");
   assert.equal(publicLinkWords("sbi", "https://ibpsreg.ibps.in/sbiameoct26/", "apply", FIRE).official, false);
 });

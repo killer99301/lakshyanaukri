@@ -132,7 +132,7 @@ test("L302 the cached HTML holds only the durable sentences (the date lines are 
   const html = renderToStaticMarkup(<ApplyLinkLaterNotice later={P} />);
   assert.ok(!/data-date-line/.test(html), "no date line in the server HTML");
   assert.equal((html.match(/data-durable/g) ?? []).length, 3);
-  assert.ok(!/Apply Online<\/a>|href=/.test(html), "no link, no button");
+  assert.ok(!/Apply Online<\/a>|href=/i.test(html), "no link, no button");
 });
 
 test("L303 the browser lines: before and after the link's date; the opening line only from its own date", () => {

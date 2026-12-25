@@ -6,6 +6,7 @@ import {
 } from "lucide-react";
 import { getBySlug, getAllSlugs, getRelated } from "@/lib/repository";
 import { siteConfig } from "@/config/site";
+import { isPdfAddress } from "@/lib/pdf-address";
 import { JobDetailHeader } from "@/components/jobs/JobDetailHeader";
 import { JobSectionTabs } from "@/components/jobs/JobSectionTabs";
 import { JobDetailSections } from "@/components/jobs/JobDetailSections";
@@ -131,6 +132,7 @@ export default async function JobDetailPage({ params }: JobDetailPageProps) {
         <JobSectionTabs
           hasExamPattern={job.type === "government" && (job.examPattern?.length ?? 0) > 0}
           hasSyllabus={job.type === "government" && (job.syllabus?.length ?? 0) > 0}
+          notificationIsPdf={job.type !== "government" || !job.links.notification || isPdfAddress(job.links.notification)}
         />
 
         {/* Content Layout Grid */}

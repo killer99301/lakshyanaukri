@@ -325,10 +325,12 @@ export interface BaseOpportunity {
   category: Category;
   state: string;                  // "Bihar", "All India", "Karnataka"
   qualification: Qualification;
-  /** Result, admit card and answer key links for this job (official, or our labelled saved copy). */
+  /** Result, admit card, answer key and exam city links for this job (official, or our labelled saved copy). */
   downloads?: Array<{
     id: string;
-    kind: "result" | "admitCard" | "answerKey";
+    kind: "result" | "admitCard" | "answerKey" | "examCity";
+    /** What the link is for, for the words on its button (lib/link-purpose.ts). */
+    purpose?: LinkPurpose;
     label: string;
     url: string;
     savedCopy?: { from: string; host: string; on?: string };
@@ -339,6 +341,17 @@ export interface BaseOpportunity {
   provenance: Provenance;
   updates?: UpdateRecord[];
 }
+
+// ─── What a link is for ─────────────────────────────────
+
+/** What a public link is for (lib/link-purpose.ts decides it and holds the words). Worked out, never stored. */
+export type LinkPurpose =
+  | "NOTIFICATION" | "CORRIGENDUM" | "NOTICE"
+  | "EXAM_CITY" | "ADMIT_CARD" | "ANSWER_KEY" | "MERIT_LIST" | "RESULT" | "CUT_OFF" | "APPLY"
+  | "WEBSITE" | "UNCLEAR";
+
+/** What a job's stored links say about one address on its page. */
+export interface KnownLink { purposes: LinkPurpose[]; official: boolean }
 
 // ─── Government Recruitment ─────────────────────────────
 
@@ -401,6 +414,8 @@ export interface GovernmentRecruitment extends BaseOpportunity {
     admitCard?: string;
     result?: string;
   };
+  /** CMS jobs: what the stored links say about the addresses this page shows (lib/link-purpose.ts). Worked out, never stored. */
+  linkPurposes?: Record<string, KnownLink>;
 
   ecosystem?: EcosystemLinks;
 }

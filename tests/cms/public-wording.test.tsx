@@ -41,27 +41,30 @@ const NOW = new Date("2099-07-01T00:00:00Z");
 
 suite("Link words from the registry (§1.3)");
 
-test("W01 the recruiting body's own host: Official Website / Notification / Apply Online (subdomains too)", () => {
+test("W01 the recruiting body's own host: Official Website / Notification PDF / Apply online (subdomains too)", () => {
   assert.deepEqual([publicLinkWords("ibps", "https://www.ibps.in/", "website").label, publicLinkWords("ibps", "https://www.ibps.in/n.pdf", "notification").label,
-    publicLinkWords("ibps", "https://ibpsreg.ibps.in/x/", "apply").label], ["Official Website", "Notification", "Apply Online"]);
+    publicLinkWords("ibps", "https://ibpsreg.ibps.in/x/", "apply").label], ["Official Website", "Notification PDF", "Apply online"]);
+  assert.equal(publicLinkWords("ibps", "https://www.ibps.in/notice-page", "notification").label, "Official notification", "a page is never called a PDF");
   assert.equal(publicLinkWords("ibps", "https://ibpsreg.ibps.in/x/", "apply").official, true);
 });
 
 test("W02 an application partner: Apply Online with “Applications are taken on <host>”, never official", () => {
   const w = publicLinkWords("lic-hfl", "https://nats.education.gov.in/apply", "apply");
-  assert.equal(w.label, "Apply Online");
+  assert.equal(w.label, "Apply online");
   assert.equal(w.official, false);
   assert.equal(w.note, "Applications are taken on nats.education.gov.in");
   assert.equal(publicLinkWords("lic-hfl", "https://bfsissc.com/x", "apply").label, "Application link", "a partner for the exam only is not an application partner");
 });
 
 test("W03 unlisted hosts, an unlisted gov.in and an unregistered organisation: by kind only, never “Official”", () => {
-  assert.equal(publicLinkWords("ibps", "https://example.org/n.pdf", "notification").label, "Notification link");
+  const other = publicLinkWords("ibps", "https://example.org/n.pdf", "notification");
+  assert.deepEqual([other.label, other.official], ["Notification PDF", false], "what it is, without calling it official");
+  assert.equal(publicLinkWords("ibps", "https://example.org/notice-page", "notification").label, "Notification link");
   assert.equal(publicLinkWords("ssc", "https://someboard.gov.in/", "website").label, "Website link");
   assert.equal(publicLinkWords("canara-bank", "https://canarabank.bank.in/careers", "website").label, "Website link", "an organisation not in the registry");
   assert.equal(publicLinkWords("sbi", "https://sbi.bank.in/web/careers", "website").label, "Official Website", "sbi.bank.in is SBI's own site (registry, 9 Nov)");
   // The IBPS-run registration site is not SBI's: only the one page SBI's own careers page links to is listed (10 Nov).
-  assert.equal(publicLinkWords("sbi", "https://ibpsreg.ibps.in/sbiameoct26/", "apply", { notificationNumber: "CRPD/SCO/2026-27/29" }).label, "Apply Online", "SBI Fire's verified registration page, on SBI Fire's job");
+  assert.equal(publicLinkWords("sbi", "https://ibpsreg.ibps.in/sbiameoct26/", "apply", { notificationNumber: "CRPD/SCO/2026-27/29" }).label, "Apply online", "SBI Fire's verified registration page, on SBI Fire's job");
   assert.equal(publicLinkWords("sbi", "https://ibpsreg.ibps.in/sbiameoct26/", "apply").label, "Application link", "D2: the same page without the job's notification number");
   assert.equal(publicLinkWords("sbi", "https://ibpsreg.ibps.in/sbipojan27/", "apply").label, "Application link", "any other IBPS registration page stays neutral for SBI");
   assert.equal(publicLinkWords("ibps", "https://apply.example.org/", "apply").label, "Application link");
@@ -83,7 +86,7 @@ test("W05 the job header: no badge, the page date as “Updated: <date>”, Appl
   const t = text(renderToStaticMarkup(<JobDetailHeader job={job} now={NOW} />));
   assert.ok(!BADGES.test(t), t);
   assert.match(t, /Updated: /);
-  assert.ok(t.includes("Apply Online"), t);
+  assert.ok(t.includes("Apply online") && t.includes("Notification PDF"), t);
   const closed = jobOf("ibps", [L("OFFICIAL_WEBSITE", "https://www.ibps.in/", true)]);
   assert.ok(text(renderToStaticMarkup(<JobDetailHeader job={closed} now={new Date("2099-08-01T00:00:00Z")} />)).includes("Official Website"), "a closed job names the body's own site");
 });
@@ -92,13 +95,13 @@ test("W06 an aggregator Apply link already on a page is not shown as Apply; the 
   const job = jobOf("ibps", [L("OFFICIAL_WEBSITE", "https://example.org/", false), L("APPLY_ONLINE", "https://www.adda247.com/jobs/x", false)]);
   const html = renderToStaticMarkup(<JobDetailHeader job={job} now={NOW} />);
   assert.ok(!html.includes("adda247.com"), "no link to the aggregator");
-  assert.ok(text(html).includes("Website link") && !text(html).includes("Apply Online"), text(html));
+  assert.ok(text(html).includes("Website link") && !/apply online/i.test(text(html)), text(html));
 });
 
 test("W07 the notice card, job cards and sections: no badges, no “Official” for unlisted links", () => {
   const job = jobOf("ibps", [L("OFFICIAL_NOTIFICATION", "https://example.org/n.pdf", true)]);
   const card = text(renderToStaticMarkup(<OfficialNotificationCard notificationPdfUrl={job.links.notification} officialWebsiteUrl={job.links.website} organizationId={job.organizationId} />));
-  assert.ok(!BADGES.test(card) && card.includes("Notification link") && !/Official PDF|Official Website/.test(card), card);
+  assert.ok(!BADGES.test(card) && card.includes("Notification PDF") && !/Official PDF|Official Website|Official notification/.test(card), card);
   for (const el of [<JobCard key="a" job={job} />, <MarketplaceJobCard key="b" job={job} />]) {
     const t = text(renderToStaticMarkup(el));
     assert.ok(!BADGES.test(t), t);

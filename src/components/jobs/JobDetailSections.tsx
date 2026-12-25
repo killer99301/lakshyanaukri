@@ -20,6 +20,7 @@ import { getVacancyDisplay, getStageCertainty, getCategoryLabel, isFreshUpdate, 
 import { replacementOf } from "@/lib/cms/announcements";
 import { NewBadge } from "@/components/common/NewBadge";
 import { resolveDocumentAccess } from "@/lib/documents";
+import { announcementLink, isCandidateAction, stageNoticeLabel } from "@/lib/link-purpose";
 import { formatDate } from "@/lib/utils";
 import { readOpeningDate } from "@/lib/opening-date";
 import { formatDeadlineDate, NO_DEADLINE_TEXT } from "@/lib/urgency";
@@ -56,6 +57,7 @@ export const JobDetailSections: React.FC<JobDetailSectionsProps> = ({ job, now: 
   // Announcements: current ones are the history; superseded ones only appear in a collapsed correction list.
   const currentList = getUpdatesSortedByDate(job);
   const correctedList = getSupersededUpdates(job);
+  const applicationsClosed = getOpportunityApplicationStatus(job, now) === "APPLICATIONS_CLOSED";
   const categoryTable = job.type === "government" ? vacancyCategoryTable(job.vacancyBreakdown) : null;
   const vacancyTable = job.type === "government" ? job.vacancyTable : undefined;
 
@@ -173,12 +175,14 @@ export const JobDetailSections: React.FC<JobDetailSectionsProps> = ({ job, now: 
           <div className="space-y-3.5">
             {/* Newest first, so the latest change is the first one read. */}
             {currentList.map((item) => {
+              // What the link is for decides its words: a document to read, or something the candidate does there.
+              const link = announcementLink(job, item, { applicationsClosed });
               const docAccess = resolveDocumentAccess({
                 officialPdfUrl: item.sourceUrl,
                 organization: job.organizationName,
                 publishedDate: item.date,
                 documentTitle: item.title,
-                customPdfLabel: "Notice PDF",
+                customPdfLabel: link?.label,
               });
 
               return (
@@ -198,7 +202,8 @@ export const JobDetailSections: React.FC<JobDetailSectionsProps> = ({ job, now: 
                         target="_blank"
                         rel="noopener noreferrer"
                         className="text-xs font-bold text-amber-800 hover:text-amber-950 underline flex items-center gap-1 cursor-pointer"
-                        title="Open the linked notice"
+                        data-link-purpose={link?.purpose}
+                        title={link && isCandidateAction(link.purpose) ? "Open the page for this step" : "Open the source of this update"}
                       >
                         <span>{docAccess.label}</span>
                         <ExternalLink className="h-3 w-3" />
@@ -401,7 +406,7 @@ export const JobDetailSections: React.FC<JobDetailSectionsProps> = ({ job, now: 
                             officialPdfUrl: stage.noticeUrl,
                             organization: job.organizationName,
                             documentTitle: `${job.title} - ${stage.name}`,
-                            customPdfLabel: "Stage notice",
+                            customPdfLabel: stage.noticeUrl ? stageNoticeLabel(job, stage.noticeUrl) : undefined,
                           });
 
                           return stageDoc.isAvailable && stageDoc.url ? (

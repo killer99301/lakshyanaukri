@@ -1,35 +1,39 @@
 import React from "react";
 import Link from "next/link";
-import { ExternalLink, Trophy, FileBadge, KeyRound, ArrowRight } from "lucide-react";
+import { ExternalLink, Trophy, FileBadge, KeyRound, ArrowRight, MapPin } from "lucide-react";
 import { OrganizationLogo } from "@/components/common/OrganizationLogo";
 import { SectionHeading } from "../ui/SectionHeading";
 import { Container } from "../ui/Container";
 import { formatDate } from "@/lib/utils";
 import type { LifecycleKind, LifecycleLink, LifecycleLinks } from "@/lib/cms/lifecycle-links";
+import { linkLabel } from "@/lib/link-purpose";
 
-const KIND_META: Record<LifecycleKind, { title: string; href: string; action: string; empty: string; icon: React.ReactNode }> = {
+const KIND_META: Record<LifecycleKind, { title: string; href: string; empty: string; icon: React.ReactNode }> = {
   result: {
     title: "Results",
     href: "/results",
-    action: "View result",
     empty: "No results listed yet.",
     icon: <Trophy className="h-4 w-4" />,
   },
   admitCard: {
     title: "Admit Cards",
     href: "/admit-cards",
-    action: "Get admit card",
     empty: "No admit cards listed yet.",
     icon: <FileBadge className="h-4 w-4" />,
   },
   answerKey: {
     title: "Answer Keys",
     href: "/answer-keys",
-    action: "View answer key",
     empty: "No answer keys listed yet.",
     icon: <KeyRound className="h-4 w-4" />,
   },
 };
+
+/** On a job's own page: the pages' kinds, and the exam city, which has no page of its own. */
+const CHIP: Record<LifecycleLink["kind"], { title: string; icon: React.ReactNode }> = { ...KIND_META, examCity: { title: "Exam City", icon: <MapPin className="h-4 w-4" /> } };
+
+/** The words on a listed link's button: what it is for. Every link listed here was marked official by the editor. */
+const actionOf = (item: Pick<LifecycleLink, "url"> & Partial<Pick<LifecycleLink, "purpose">>) => linkLabel(item.purpose ?? "UNCLEAR", { url: item.url, official: true });
 
 /** "Saved copy · from ssc.gov.in · 4 Oct 2026", linking to where the file came from. */
 function SavedCopyNote({ copy, className }: { copy: NonNullable<LifecycleLink["savedCopy"]>; className?: string }) {
@@ -46,7 +50,6 @@ function SavedCopyNote({ copy, className }: { copy: NonNullable<LifecycleLink["s
 
 /** One listed link, with the job it belongs to. Used on the three listing pages. */
 export function LifecycleLinkCard({ item }: { item: LifecycleLink }) {
-  const meta = KIND_META[item.kind];
   return (
     <div className="bg-white border border-[#E2E8F0] rounded-2xl p-5 shadow-2xs space-y-4 h-full flex flex-col justify-between hover:border-[#FED7AA] transition-colors">
       <div className="space-y-3">
@@ -84,7 +87,7 @@ export function LifecycleLinkCard({ item }: { item: LifecycleLink }) {
           rel="noopener noreferrer"
           className="inline-flex items-center gap-1 font-bold text-[#EA580C] hover:underline"
         >
-          <span>{item.savedCopy ? "Open saved copy" : item.fromStage ? "Go to the official website" : meta.action}</span>
+          <span>{item.savedCopy ? "Open saved copy" : item.fromStage ? "Go to the official website" : actionOf(item)}</span>
           <ExternalLink className="h-3 w-3" />
         </a>
       </div>
@@ -92,20 +95,24 @@ export function LifecycleLinkCard({ item }: { item: LifecycleLink }) {
   );
 }
 
-/** On a job's own page: its result, admit card and answer key links. Renders nothing when there are none. */
-export function JobDownloads({ items }: { items?: Array<Pick<LifecycleLink, "id" | "kind" | "label" | "url" | "savedCopy">> }) {
+/** On a job's own page: its result, admit card, answer key and exam city links. Renders nothing when there are none. */
+export function JobDownloads({ items }: { items?: Array<Pick<LifecycleLink, "id" | "kind" | "label" | "url" | "savedCopy"> & Partial<Pick<LifecycleLink, "purpose">>> }) {
   if (!items || items.length === 0) return null;
+  // An exam city link alone must not sit under a heading that promises an admit card.
+  const city = items.some((i) => i.kind === "examCity");
+  const others = items.some((i) => i.kind !== "examCity");
+  const heading = !city ? "Results, Admit Cards & Answer Keys" : others ? "Exam City, Results, Admit Cards & Answer Keys" : "Exam City";
   return (
     <div className="bg-white border border-[#E2E8F0] rounded-3xl p-5 sm:p-6 shadow-xs space-y-3">
-      <h2 className="text-base font-black text-[#0F172A] tracking-tight">Results, Admit Cards & Answer Keys</h2>
+      <h2 className="text-base font-black text-[#0F172A] tracking-tight">{heading}</h2>
       <ul className="divide-y divide-slate-100">
         {items.map((item) => (
           <li key={item.id} className="py-3 flex items-start justify-between gap-3 flex-wrap">
             <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
                 <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-wider text-[#C2410C]">
-                  {KIND_META[item.kind].icon}
-                  {KIND_META[item.kind].title}
+                  {CHIP[item.kind].icon}
+                  {CHIP[item.kind].title}
                 </span>
                 {item.savedCopy && (
                   <span className="px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-[10px] font-black uppercase">
@@ -124,7 +131,7 @@ export function JobDownloads({ items }: { items?: Array<Pick<LifecycleLink, "id"
               rel="noopener noreferrer"
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#FFF7ED] border border-[#FED7AA] text-[#EA580C] font-extrabold text-xs hover:bg-[#EA580C] hover:text-white transition-colors shrink-0"
             >
-              <span>{item.savedCopy ? "Open saved copy" : "Open official link"}</span>
+              <span>{item.savedCopy ? "Open saved copy" : actionOf(item)}</span>
               <ExternalLink className="h-3 w-3" />
             </a>
           </li>

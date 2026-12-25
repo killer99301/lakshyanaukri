@@ -8,6 +8,8 @@ interface JobSectionTabsProps {
   /** Show the tab only when the job page has that section. */
   hasExamPattern?: boolean;
   hasSyllabus?: boolean;
+  /** The tab says "Notification PDF" only when that is what the link opens. */
+  notificationIsPdf?: boolean;
 }
 
 /** A section is being read once its top is this close to the top of the window: just below the header and these tabs. */
@@ -26,6 +28,7 @@ export const JobSectionTabs: React.FC<JobSectionTabsProps> = ({
   activeSection: initialActive = "overview",
   hasExamPattern = false,
   hasSyllabus = false,
+  notificationIsPdf = true,
 }) => {
   const [activeSection, setActiveSection] = useState(initialActive);
   const strip = useRef<HTMLDivElement>(null);
@@ -72,7 +75,7 @@ export const JobSectionTabs: React.FC<JobSectionTabsProps> = ({
     ...(hasExamPattern ? [{ id: "exam-pattern", label: "Exam Pattern" }] : []),
     ...(hasSyllabus ? [{ id: "syllabus", label: "Syllabus" }] : []),
     { id: "how-to-apply", label: "How to Apply" },
-    { id: "official-notification", label: "Notification PDF" },
+    { id: "official-notification", label: notificationIsPdf ? "Notification PDF" : "Notification" },
   ];
 
   const handleTabClick = (sectionId: string) => {

@@ -9,15 +9,23 @@
 //   - a saved copy: our own copy of the document, recorded together with the
 //     official address it was taken from. Always shown labelled as a copy.
 // Any other link is ignored, so the site never lists a third-party page.
+//
+// An exam city slip is not an admit card, however it was saved (there is no link type for it): it is shown on its
+// own job's page as "Exam city" and never on the admit card lists (owner, 25 Dec 2026).
 
 import type { PublishedRecruitmentSnapshot } from "@/lib/cms/projector";
 import { readPublicData } from "@/lib/public-data-error";
+import { purposeOfLink } from "@/lib/link-purpose";
+import type { LinkPurpose } from "@/types";
 
 export type LifecycleKind = "result" | "admitCard" | "answerKey";
 
 export interface LifecycleLink {
   id: string;
-  kind: LifecycleKind;
+  /** Its list; "examCity" is shown on the job's own page only. */
+  kind: LifecycleKind | "examCity";
+  /** What the link is for: the words on its button (lib/link-purpose.ts). */
+  purpose: LinkPurpose;
   /** The link's own label, e.g. "Tier-I Result". */
   label: string;
   url: string;
@@ -66,14 +74,19 @@ function savedCopyOf(link: { savedFrom?: string; savedOn?: string }): LifecycleL
 /** Pure: the listable result / admit card / answer key links of one published record. */
 export function lifecycleLinksOf(snap: PublishedRecruitmentSnapshot): LifecycleLink[] {
   const out: LifecycleLink[] = [];
+  let savedAsAdmitCard = false;
   (snap.links ?? []).forEach((link, index) => {
-    const kind = KIND_BY_TYPE[link.type];
-    if (!kind || !isHttp(link.url)) return;
+    if (!isHttp(link.url)) return;
+    const purpose = purposeOfLink(link);
+    const kind = purpose === "EXAM_CITY" ? "examCity" : KIND_BY_TYPE[link.type];
+    if (!kind) return;
     const savedCopy = savedCopyOf(link);
     if (!link.official && !savedCopy) return;
+    if (link.type === "ADMIT_CARD") savedAsAdmitCard = true;
     out.push({
       id: `${snap.id}-${index}`,
       kind,
+      purpose,
       label: link.label,
       url: link.url,
       jobTitle: snap.title ?? snap.slug,
@@ -93,11 +106,14 @@ export function lifecycleLinksOf(snap: PublishedRecruitmentSnapshot): LifecycleL
     const stages = [...(snap.examStages ?? [])].sort((a, b) => b.order - a.order);
     const fromStage = (kind: LifecycleKind, status: string, words: string) => {
       if (out.some((l) => l.kind === kind)) return;
+      // A city slip saved as the admit card: what the stage calls released may be the slip, so nothing is claimed.
+      if (kind === "admitCard" && savedAsAdmitCard) return;
       const stage = stages.find((s) => s.status === status);
       if (!stage) return;
       out.push({
         id: `${snap.id}-stage-${kind}`,
         kind,
+        purpose: "WEBSITE",
         label: `${stage.name}: ${words}`,
         url: website,
         jobTitle: snap.title ?? snap.slug,

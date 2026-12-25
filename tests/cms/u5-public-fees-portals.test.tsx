@@ -87,7 +87,7 @@ test("P01 the SAIL case: both portals, each with who it is for; the header leads
   assert.equal((h.match(/data-apply-portal /g) ?? h.match(/data-apply-portal=/g) ?? h.match(/data-apply-portal\b/g) ?? []).length >= 2, true);
   assert.ok(t.includes("For: Graduate and Diploma apprentices") && t.includes("For: ITI apprentices"));
   assert.ok(t.includes("nats.education.gov.in") && t.includes("apprenticeshipindia.gov.in"));
-  assert.ok(h.includes('href="#apply-portals"') && t.includes("Apply Online · 2 portals"));
+  assert.ok(h.includes('href="#apply-portals"') && t.includes("Apply online · 2 portals"));
   assert.equal((h.match(/data-portal-action/g) ?? []).length, 2, "two live Apply buttons while open");
 });
 
@@ -130,7 +130,7 @@ test("P09 on a phone the header buttons may wrap, the Apply label stays on one l
   assert.match(h, /<div data-header-actions="true" class="flex flex-wrap sm:flex-nowrap /);
   assert.match(h, /data-apply-kind="apply"[^>]*><span class="whitespace-nowrap">/);
   assert.match(h, /class="flex flex-wrap lg:flex-nowrap lg:flex-col [^"]*"><div data-header-actions/, "Save and Share can drop below the buttons");
-  assert.ok(h.includes("<span>PDF Advt</span>"));
+  assert.ok(h.includes("<span>Notification PDF</span>"));
 });
 
 test("P07 an aggregator page is never an Apply portal, and the publication review still says so", () => {

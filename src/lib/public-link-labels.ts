@@ -16,6 +16,7 @@
 import { hostOf, originForUrl } from "@/lib/cms/importer/trusted-domains";
 import { PORTALS } from "@/lib/cms/importer/links";
 import { KNOWN_AGGREGATORS } from "@/intelligence/org-registry";
+import { isPdfAddress } from "@/lib/pdf-address";
 
 /** A job-news site or aggregator: never an Apply Online destination (P2). */
 export function isAggregatorHost(host: string | null): boolean {
@@ -39,8 +40,10 @@ export interface PublicLinkWords {
   host: string | null;
 }
 
+/** The words on every application button (owner, 25 Dec 2026; the same as linkLabel("APPLY")). */
+const APPLY = "Apply online";
 const BY_KIND: Record<PublicLinkKind, string> = { notification: "Notification link", website: "Website link", apply: "Application link" };
-const OFFICIAL: Record<PublicLinkKind, string> = { notification: "Notification", website: "Official Website", apply: "Apply Online" };
+const OFFICIAL: Record<PublicLinkKind, string> = { notification: "Official notification", website: "Official Website", apply: APPLY };
 
 /**
  * Application pages run by another body, each checked on the recruiting body's own site for ONE recruitment: the
@@ -87,12 +90,14 @@ export function publicLinkWords(organizationId: string | undefined, url: string 
   const host = hostOf(url ?? null);
   if (isAggregatorHost(host)) return { label: "Other link", official: false, asApply: false, host };
   const origin = originForUrl(organizationId ?? "", url ?? null);
+  // "Notification PDF" says what it is, on any host, and only when the address is a PDF.
+  if (kind === "notification" && isPdfAddress(url)) return { label: "Notification PDF", official: origin.role === "AUTHORITY", asApply: false, host };
   if (origin.role === "AUTHORITY") return { label: OFFICIAL[kind], official: true, asApply: kind === "apply", host };
   if (kind === "apply" && origin.role === "PARTNER" && (origin.purposes.includes("application") || origin.purposes.includes("all"))) {
-    return { label: "Apply Online", official: false, asApply: true, note: `Applications are taken on ${host}`, host };
+    return { label: APPLY, official: false, asApply: true, note: `Applications are taken on ${host}`, host };
   }
   if (kind === "apply" && verifiedApplicationPage(organizationId, url, opts.notificationNumber)) {
-    return { label: "Apply Online", official: false, asApply: true, note: `Applications are taken on ${host}`, host };
+    return { label: APPLY, official: false, asApply: true, note: `Applications are taken on ${host}`, host };
   }
   return { label: BY_KIND[kind], official: false, asApply: kind === "apply", host };
 }

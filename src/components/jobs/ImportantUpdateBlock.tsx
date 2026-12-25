@@ -1,8 +1,8 @@
 // P1 (CMS 2.0, Nov 2026): the most relevant current notice of a recruitment, chosen by pickImportantUpdate.
 // Replaces the old "newest announcement" banner. Every announcement stays in the page's update history.
 // R1: styled with the premium design system's status tokens (globals.css --ln-*): blue for something to download
-// or open, red only for an urgent change, neutral for routine news. Links say where they go: a notice is called
-// "Official notice" only when it is on the recruiting body's own site; otherwise it is a source, named by its host.
+// or open, red only for an urgent change, neutral for routine news. Links say what they are for (lib/link-purpose.ts);
+// one that is neither marked official nor on the recruiting body's own site is a source, named by its host.
 import React from "react";
 import { AlertTriangle, Download, ExternalLink, Info } from "lucide-react";
 import { formatDate } from "@/lib/utils";
@@ -49,7 +49,7 @@ export function ImportantUpdateBlock({ item, now }: { item: ImportantUpdate; now
             <div className="pt-0.5 flex flex-wrap gap-x-4 gap-y-1 text-[13px] font-bold">
               {notice && (
                 <a data-important-notice href={notice.url} target="_blank" rel="noopener noreferrer" className="text-ln-action underline underline-offset-2 inline-flex items-center gap-1">
-                  {notice.official ? "Official notice" : `Source: ${notice.host ?? "notice"}`} <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                  {notice.label} <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
                 </a>
               )}
               <a href="#updates-history" className="text-ln-text underline underline-offset-2">Earlier updates</a>

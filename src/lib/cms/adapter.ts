@@ -39,6 +39,7 @@ import { fieldDef } from "@/lib/cms/importer/fields";
 import { isAggregatorHost } from "@/lib/public-link-labels";
 import { hostOf } from "@/lib/cms/importer/trusted-domains";
 import { feeOverlaps } from "@/lib/cms/importer/fee-table";
+import { knownLinks, purposeOfLink } from "@/lib/link-purpose";
 
 /** U5: the same portal twice (case, "www.", a trailing slash) is one portal. */
 const portalKey = (url: string) => {
@@ -200,6 +201,22 @@ export function snapshotToGovernmentRecruitment(
   // Two rows giving the same candidates different fees are said on the page, never settled by guessing.
   const feeTableOverlaps = feeTable ? feeOverlaps((snapshot.financial.feeTable ?? []).map((r) => ({ ...r, groups: r.groups as never, exceptGroups: r.exceptGroups as never }))) : [];
 
+  const downloads = lifecycleLinksOf(snapshot).filter((l) => !l.fromStage);
+  const links = {
+    notification: linkByType("OFFICIAL_NOTIFICATION"),
+    // Only a real application link is "Apply Online"; a general website is shown as the website (G1).
+    apply:        linkByType("APPLY_ONLINE") ?? "",
+    website:      linkByType("OFFICIAL_WEBSITE") ?? "",
+    correction:   linkByType("CORRIGENDUM"),
+    // An exam city slip saved as an admit card is never "the" admit card.
+    admitCard:    snapshot.links.find((l) => l.type === "ADMIT_CARD" && !l.savedFrom && purposeOfLink(l) !== "EXAM_CITY")?.url,
+    result:       linkByType("RESULT"),
+  };
+  // What the stored links say about the addresses this page shows, so each is named by its purpose.
+  const linkPurposes = knownLinks(snapshot.links, [
+    ...Object.values(links), ...downloads.map((d) => d.url), ...updates.map((u) => u.sourceUrl), ...examStages.map((s) => s.noticeUrl),
+  ]);
+
   // ─── Assemble ────────────────────────────────────────────
 
   return {
@@ -220,7 +237,7 @@ export function snapshotToGovernmentRecruitment(
 
     addedAt:          snapshot.firstPublishedAt,
     // The job page lists real documents; a stage's status is already shown in its timeline.
-    downloads:        lifecycleLinksOf(snapshot).filter((l) => !l.fromStage),
+    downloads,
 
     govType,
     notificationNumber: snapshot.notificationNumber ?? "",
@@ -263,15 +280,8 @@ export function snapshotToGovernmentRecruitment(
     syllabus:         syllabus.length > 0 ? syllabus : undefined,
     howToApply:       snapshot.howToApply.length > 0 ? snapshot.howToApply : undefined,
 
-    links: {
-      notification: linkByType("OFFICIAL_NOTIFICATION"),
-      // Only a real application link is "Apply Online"; a general website is shown as the website (G1).
-      apply:        linkByType("APPLY_ONLINE") ?? "",
-      website:      linkByType("OFFICIAL_WEBSITE") ?? "",
-      correction:   linkByType("CORRIGENDUM"),
-      admitCard:    linkByType("ADMIT_CARD"),
-      result:       linkByType("RESULT"),
-    },
+    links,
+    ...(linkPurposes ? { linkPurposes } : {}),
 
     ecosystem: undefined,  // deferred: add per-record via admin UI post-migration
 

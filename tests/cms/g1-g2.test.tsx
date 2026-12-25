@@ -183,9 +183,9 @@ test("G112 the notice card (Stage 2): no badge or check line; link words from th
   assert.ok(!/Direct Official Source|government portal servers|Verified|checked/i.test(none), none);
   assert.ok(/Check the recruiting body.s official notice before applying./.test(none) || none.includes("Check the recruiting body s official notice before applying."), none);
   const own = card({ organizationId: "ibps", notificationPdfUrl: "https://www.ibps.in/n.pdf", officialWebsiteUrl: "https://www.ibps.in/" });
-  assert.ok(own.includes("Notification ↗") && own.includes("Official Website"), own);
+  assert.ok(own.includes("Notification PDF ↗") && own.includes("Official Website"), own);
   const other = card({ organizationId: "ibps", notificationPdfUrl: "https://example.org/n.pdf", officialWebsiteUrl: "https://example.org/" });
-  assert.ok(other.includes("Notification link") && other.includes("Website link") && !other.includes("Official Website"), other);
+  assert.ok(other.includes("Notification PDF ↗") && !other.includes("Official notification") && other.includes("Website link") && !other.includes("Official Website"), other);
 });
 
 suite("G2: what each source said, and the evidence the check form starts from");

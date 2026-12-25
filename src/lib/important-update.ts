@@ -21,11 +21,12 @@
 //
 // Older announcements, saved before the event kind was recorded, are classified from their type and words.
 
-import type { AnnouncementEventKind, ExamStage, Opportunity, UpdateRecord } from "@/types";
+import type { AnnouncementEventKind, ExamStage, LinkPurpose, Opportunity, UpdateRecord } from "@/types";
 import { currentUpdates } from "@/lib/cms/announcements";
 import { eventsOf } from "@/lib/cms/announcement-duplicates";
 import { isAggregatorHost } from "@/lib/public-link-labels";
 import { hostOf, originFor } from "@/lib/cms/importer/trusted-domains";
+import { announcementLink, jobLink } from "@/lib/link-purpose";
 
 export type ImportantTone = "URGENT" | "ACTION" | "INFO";
 
@@ -44,7 +45,7 @@ export interface ImportantUpdate {
   /** The notice the announcement came from, when it has one (shown as a small link). */
   noticeUrl?: string;
   /** The same, with its host and whether it is the recruiting body's own site (R1: never called official when not). */
-  notice?: { url: string; host: string | null; official: boolean };
+  notice?: { url: string; host: string | null; official: boolean; label: string };
   /** Why the button is absent, in a few words, when the visitor might expect one. */
   noAction?: string;
 }
@@ -141,12 +142,15 @@ export function pickImportantUpdate(job: Opportunity, now: Date): ImportantUpdat
   if (cands.length === 0) return null;
   cands.sort((a, b) => a.tier - b.tier || (a.u.date < b.u.date ? 1 : a.u.date > b.u.date ? -1 : 0));
   const c = cands[0];
+  const source = announcementLink(job, c.u, { applicationsClosed: isPastClosing(job, now) });
+  const sourceHost = source ? where(source.url) : null;
 
   const out: ImportantUpdate = {
     update: c.u, kind: c.kind, inferred: c.inferred,
     tone: c.tier === 1 ? "URGENT" : c.tier <= 4 ? "ACTION" : "INFO",
     status: STATUS[c.kind],
-    ...(c.u.sourceUrl ? { noticeUrl: c.u.sourceUrl, notice: { url: c.u.sourceUrl, ...where(c.u.sourceUrl) } } : {}),
+    // Named by its purpose when known to be official (marked by the editor, or the body's own site); else by its host.
+    ...(source && sourceHost ? { noticeUrl: source.url, notice: { url: source.url, ...sourceHost, label: source.confirmed ? source.label : `Source: ${sourceHost.host ?? "notice"}` } } : {}),
   };
   if (c.stage) out.stage = { name: c.stage.name, ...(c.stage.dateDisplay || c.stage.dateIso ? { when: c.stage.dateDisplay?.trim() || c.stage.dateIso } : {}) };
   else if (c.u.event?.stage) out.stage = { name: c.u.event.stage };
@@ -157,6 +161,10 @@ export function pickImportantUpdate(job: Opportunity, now: Date): ImportantUpdat
   return out;
 }
 
+/** The closing date (extended, when it was) of a government job; "" when unknown. */
+const closingDate = (job: Opportunity): string => (job.type === "government" ? job.application.extendedCloseDate || job.application.closeDate || "" : "");
+const isPastClosing = (job: Opportunity, now: Date): boolean => { const d = closingDate(job); return !!d && d < isoDay(now); };
+
 /**
  * The button for a current announcement: the job's own link of the right kind, only while it can still be used,
  * never an aggregator; or why there is none, when a visitor might expect one. Shared by the job page and the
@@ -165,21 +173,21 @@ export function pickImportantUpdate(job: Opportunity, now: Date): ImportantUpdat
 export function announcementAction(job: Opportunity, c: Pick<ClassifiedAnnouncement, "u" | "kind" | "stage">, now: Date): { action?: { label: string; url: string }; noAction?: string } {
   const today = isoDay(now);
   const g = job.type === "government" ? job : null;
-  const closeDate = g ? (g.application.extendedCloseDate || g.application.closeDate || "") : "";
   const answerKey = (job.downloads ?? []).find((d) => d.kind === "answerKey" && !d.savedCopy)?.url;
-  const linkFor: Record<string, [string | undefined, string]> = {
-    ADMIT_CARD: [g?.links.admitCard, "Download admit card"], RESULT: [g?.links.result, "Check result"], CUT_OFF: [g?.links.result, "View cut-off"],
-    ANSWER_KEY: [answerKey, "View answer key"], APPLY_ONLINE: [g?.links.apply || undefined, "Apply online"],
-    OFFICIAL_NOTIFICATION: [g?.links.notification, "Official notification"], CORRIGENDUM: [g?.links.correction, "View corrigendum"],
-    OFFICIAL_WEBSITE: [g?.links.website || undefined, "Official website"],
+  // The link, what it is wanted as (its words come from lib/link-purpose.ts), and what to call it when it is missing.
+  const linkFor: Record<string, [string | undefined, LinkPurpose, string]> = {
+    ADMIT_CARD: [g?.links.admitCard, "ADMIT_CARD", "Admit card"], RESULT: [g?.links.result, "RESULT", "Result"], CUT_OFF: [g?.links.result, "CUT_OFF", "Cut-off"],
+    ANSWER_KEY: [answerKey, "ANSWER_KEY", "Answer key"], APPLY_ONLINE: [g?.links.apply || undefined, "APPLY", "Apply online"],
+    OFFICIAL_NOTIFICATION: [g?.links.notification, "NOTIFICATION", "Official notification"], CORRIGENDUM: [g?.links.correction, "CORRIGENDUM", "Corrigendum"],
+    OFFICIAL_WEBSITE: [g?.links.website || undefined, "WEBSITE", "Official website"],
   };
   const wanted = c.u.action ?? (c.kind === "EXTENSION" ? "APPLY_ONLINE" : c.kind);
-  const [url, label] = linkFor[wanted] ?? [undefined, ""];
+  const [url, purpose, missing] = linkFor[wanted] ?? [undefined, "UNCLEAR", ""];
   const expired = (wanted === "ADMIT_CARD" && c.stage && lastDay(c.stage) && lastDay(c.stage)! < today)
-    || (wanted === "APPLY_ONLINE" && closeDate && closeDate < today);
+    || (wanted === "APPLY_ONLINE" && isPastClosing(job, now));
   // An aggregator is never the button (as for Apply on the rest of the page).
-  if (url && !expired && !isAggregatorHost(hostOf(url))) return { action: { label, url } };
-  if (linkFor[wanted] && !url && wanted !== "OFFICIAL_WEBSITE") return { noAction: `${label.replace(/^(Download|Check|View) /, "").replace(/^./, (x) => x.toUpperCase())} link not on this page yet: check the official website.` };
+  if (url && !expired && !isAggregatorHost(hostOf(url))) return { action: { label: jobLink(job, url, purpose).label, url } };
+  if (linkFor[wanted] && !url && wanted !== "OFFICIAL_WEBSITE") return { noAction: `${missing} link not on this page yet: check the official website.` };
   return {};
 }
 
