@@ -7,20 +7,22 @@
 // Shown above the job list. Lists live jobs with something due, overdue or
 // going stale, worked out from the dates and stages already on each record.
 // It is a prompt to go and check the official source; it changes nothing.
+// Four groups, most pressing first; Housekeeping starts folded.
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import type { AttentionLevel, JobAttention } from "@/lib/cms/attention";
+import { groupAttention, isPressing, type AttentionLevel, type JobAttention } from "@/lib/cms/attention";
 
 const C = {
   card: "rgba(14,21,38,0.72)", border: "rgba(148,163,184,0.14)", text: "#e2e8f0", muted: "#8c9bb8",
   accent: "#62b5ff", amber: "#d29922", red: "#f85149", green: "#3fb950",
 };
 
-const LEVEL: Record<AttentionLevel, { label: string; color: string }> = {
-  NOW: { label: "Now", color: C.red },
-  SOON: { label: "Soon", color: C.amber },
-  CHECK: { label: "Check", color: C.muted },
+const GROUP: Record<AttentionLevel, { color: string; hint: string }> = {
+  NOW: { color: C.red, hint: "Closes today or tomorrow, or an exam within 3 days without an admit card link" },
+  SOON: { color: C.amber, hint: "Other near exams and closing dates" },
+  WATCH: { color: C.accent, hint: "The official notice calls the date tentative; nothing to confirm" },
+  CHECK: { color: C.muted, hint: "Dates that have passed and wait for an official source" },
 };
 
 interface AiSetupView { model: string | null; modelUsed: string; searchModel: string | null; keySet: boolean; keyEnds: string | null; keyLength: number }
@@ -40,7 +42,6 @@ async function fetchAttention(): Promise<Loaded> {
 
 export function AttentionPanel() {
   const [data, setData] = useState<Loaded | null>(null);
-  const [showAll, setShowAll] = useState(false);
   const [sending, setSending] = useState(false);
   const [sent, setSent] = useState<string | null>(null);
 
@@ -69,13 +70,12 @@ export function AttentionPanel() {
     return <div role="alert" style={{ color: C.red, fontSize: 12, marginBottom: 16 }}>Could not work out what needs attention: {data.problem}</div>;
   }
 
-  const pressing = data.jobs.filter((j) => j.items.some((i) => i.level !== "CHECK"));
-  const shown = showAll ? data.jobs : pressing;
-  const hidden = data.jobs.length - pressing.length;
+  const pressing = data.jobs.filter((j) => j.items.some(isPressing));
+  const groups = groupAttention(data.jobs);
 
   return (
     <section aria-label="Needs attention" style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 14, padding: 16, marginBottom: 20 }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 12, flexWrap: "wrap", marginBottom: shown.length > 0 ? 12 : 0 }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 12, flexWrap: "wrap", marginBottom: groups.length > 0 ? 12 : 0 }}>
         <div>
           <span style={{ fontSize: 14, fontWeight: 700, color: "#f1f5ff" }}>Needs attention</span>
           <span style={{ fontSize: 12, color: pressing.length > 0 ? C.amber : C.green, marginLeft: 10 }}>
@@ -86,11 +86,6 @@ export function AttentionPanel() {
         </div>
         <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
           {sent && <span role="status" style={{ fontSize: 12, color: C.muted }}>{sent}</span>}
-          {hidden > 0 && (
-            <button onClick={() => setShowAll((v) => !v)} style={{ background: "none", border: "none", color: C.accent, cursor: "pointer", fontSize: 12, padding: 0 }}>
-              {showAll ? "Show only what is pressing" : `Show ${hidden} more to check when free`}
-            </button>
-          )}
           <button
             onClick={() => { void sendNow(); }}
             disabled={sending || !data.telegramReady}
@@ -102,21 +97,26 @@ export function AttentionPanel() {
         </div>
       </div>
 
-      {shown.map((job) => (
-        <div key={job.id} style={{ borderTop: `1px solid ${C.border}`, padding: "10px 0" }}>
-          <Link href={`/admin/cms/${job.id}`} style={{ color: C.text, fontSize: 13, fontWeight: 600, textDecoration: "none" }}>{job.title}</Link>
-          <span style={{ color: C.muted, fontSize: 12, marginLeft: 8 }}>{job.organizationName}</span>
-          {job.items.filter((i) => showAll || i.level !== "CHECK").map((item, n) => (
-            <div key={n} style={{ display: "flex", gap: 8, alignItems: "baseline", marginTop: 5, fontSize: 12, lineHeight: 1.5 }}>
-              <span style={{ color: LEVEL[item.level].color, fontWeight: 700, minWidth: 44, flexShrink: 0 }}>{LEVEL[item.level].label}</span>
-              <span style={{ color: C.text, minWidth: 0 }}>{item.message}</span>
+      {groups.map((group) => (
+        <details key={group.level} data-attention-group={group.level} open={group.level !== "CHECK"} style={{ borderTop: `1px solid ${C.border}`, padding: "10px 0" }}>
+          <summary style={{ cursor: "pointer", fontSize: 12, lineHeight: 1.5, color: C.muted }}>
+            <b style={{ color: GROUP[group.level].color, fontSize: 13 }}>{group.label} ({group.jobs.length})</b>
+            <span style={{ marginLeft: 8 }}>{GROUP[group.level].hint}</span>
+          </summary>
+          {group.jobs.map((job) => (
+            <div key={job.id} style={{ borderLeft: `2px solid ${GROUP[group.level].color}`, margin: "10px 0 0 2px", paddingLeft: 12 }}>
+              <Link href={`/admin/cms/${job.id}`} style={{ color: C.text, fontSize: 13, fontWeight: 600, textDecoration: "none" }}>{job.title}</Link>
+              <span style={{ color: C.muted, fontSize: 12, marginLeft: 8 }}>{job.organizationName}</span>
+              {job.items.map((item) => (
+                <div key={item.message} style={{ color: C.text, fontSize: 12, lineHeight: 1.5, marginTop: 3 }}>{item.message}</div>
+              ))}
             </div>
           ))}
-        </div>
+        </details>
       ))}
 
       {data.ai && (
-        <div style={{ borderTop: `1px solid ${C.border}`, marginTop: shown.length > 0 ? 0 : 12, paddingTop: 10, fontSize: 12, color: C.muted, lineHeight: 1.6 }}>
+        <div style={{ borderTop: `1px solid ${C.border}`, marginTop: groups.length > 0 ? 0 : 12, paddingTop: 10, fontSize: 12, color: C.muted, lineHeight: 1.6 }}>
           AI requests today: <b style={{ color: data.ai.today.total >= data.ai.cap ? C.red : C.text }}>{data.ai.today.total} of {data.ai.cap}</b>
           {Object.entries(data.ai.today.byFeature).filter(([, n]) => n > 0).map(([f, n]) => ` · ${data.ai!.labels[f] ?? f} ${n}`).join("")}
           {data.ai.today.failed > 0 ? ` · ${data.ai.today.failed} failed` : ""}

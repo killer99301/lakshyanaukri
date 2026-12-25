@@ -11,14 +11,13 @@
 
 import { sql } from "@/lib/db";
 import { getRecruitmentById, listLiveRecruitments } from "@/lib/cms/repository";
-import { attentionFor, buildAttentionList, isLive, todayInIndia, type AttentionItem, type JobAttention } from "@/lib/cms/attention";
+import { attentionFor, buildAttentionList, isLive, LEVEL_ORDER, todayInIndia, type AttentionItem, type JobAttention } from "@/lib/cms/attention";
 import { listLeads, type Lead } from "@/lib/cms/discovery/repository";
 import { linkage } from "@/lib/cms/discovery/links";
 import { tieOf } from "@/app/admin/cms/discovery/lead-view";
 import { linkLaterReminders, type LinkLaterReminderRow } from "@/lib/cms/importer/link-later-reminders";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const LEVEL: Record<AttentionItem["level"], number> = { NOW: 0, SOON: 1, CHECK: 2 };
 
 /** The pending Apply Online link reminders (revision 3, §5); none where the importer's tables are not in the database yet. */
 async function pendingLinks(today: string, recordId?: string): Promise<LinkLaterReminderRow[]> {
@@ -35,11 +34,11 @@ function withPendingLinks(list: JobAttention[], rows: LinkLaterReminderRow[]): J
   const out = list.map((j) => ({ ...j, items: [...j.items] }));
   for (const { record, item } of rows) {
     const entry = out.find((j) => j.id === record.id);
-    if (entry) { entry.items.push(item); entry.items.sort((a, b) => LEVEL[a.level] - LEVEL[b.level]); continue; }
+    if (entry) { entry.items.push(item); entry.items.sort((a, b) => LEVEL_ORDER[a.level] - LEVEL_ORDER[b.level]); continue; }
     out.push({ id: record.id, slug: record.slug, title: record.identity.shortTitle?.value || record.identity.title.value || record.slug,
       organizationName: record.identity.organizationName, items: [item] });
   }
-  return out.sort((a, b) => LEVEL[a.items[0].level] - LEVEL[b.items[0].level] || a.title.localeCompare(b.title));
+  return out.sort((a, b) => LEVEL_ORDER[a.items[0].level] - LEVEL_ORDER[b.items[0].level] || a.title.localeCompare(b.title));
 }
 
 
@@ -87,6 +86,6 @@ export async function updatesForJob(recordId: string): Promise<JobUpdates | null
     job: { id: record.id, title: record.identity.title.value ?? "", live: isLive(record) },
     matched: leads.filter((l) => confirmedHere(l) || (tieOf(l) === "MATCHED" && l.match.recruitmentId === recordId)),
     possible: leads.filter((l) => !(confirmedHere(l) || (tieOf(l) === "MATCHED" && l.match.recruitmentId === recordId))),
-    attention: [...(isLive(record) ? attentionFor(record, today) : []), ...links.map((l) => l.item)].sort((a, b) => LEVEL[a.level] - LEVEL[b.level]),
+    attention: [...(isLive(record) ? attentionFor(record, today) : []), ...links.map((l) => l.item)].sort((a, b) => LEVEL_ORDER[a.level] - LEVEL_ORDER[b.level]),
   };
 }
