@@ -165,30 +165,35 @@ export function pickImportantUpdate(job: Opportunity, now: Date): ImportantUpdat
 const closingDate = (job: Opportunity): string => (job.type === "government" ? job.application.extendedCloseDate || job.application.closeDate || "" : "");
 const isPastClosing = (job: Opportunity, now: Date): boolean => { const d = closingDate(job); return !!d && d < isoDay(now); };
 
+/** What to call a link that is missing. An exam city link is not missed when the update links its own notice. */
+const MISSING: Partial<Record<LinkPurpose, string>> = {
+  ADMIT_CARD: "Admit card", RESULT: "Result", CUT_OFF: "Cut-off", ANSWER_KEY: "Answer key", APPLY: "Apply online",
+  NOTIFICATION: "Official notification", CORRIGENDUM: "Corrigendum", EXAM_CITY: "Exam city",
+};
+
 /**
- * The button for a current announcement: the job's own link of the right kind, only while it can still be used,
- * never an aggregator; or why there is none, when a visitor might expect one. Shared by the job page and the
- * Latest updates archive (R3).
+ * The button for a current announcement: the link that belongs to it (lib/update-links.ts), only while it can still
+ * be used, never an aggregator; or why there is none, when a visitor might expect one. Shared by the job page and
+ * the Latest updates archive (R3).
  */
 export function announcementAction(job: Opportunity, c: Pick<ClassifiedAnnouncement, "u" | "kind" | "stage">, now: Date): { action?: { label: string; url: string }; noAction?: string } {
+  const own = job.type === "government" ? job.updateLinks?.[c.u.id] : undefined;
+  if (!own) return {};
+  const { as, url } = own;
+  if (!url) {
+    const missing = own.missing && !(as === "EXAM_CITY" && c.u.sourceUrl) ? MISSING[as] : undefined;
+    return missing ? { noAction: `${missing} link not on this page yet: check the official website.` } : {};
+  }
   const today = isoDay(now);
-  const g = job.type === "government" ? job : null;
-  const answerKey = (job.downloads ?? []).find((d) => d.kind === "answerKey" && !d.savedCopy)?.url;
-  // The link, what it is wanted as (its words come from lib/link-purpose.ts), and what to call it when it is missing.
-  const linkFor: Record<string, [string | undefined, LinkPurpose, string]> = {
-    ADMIT_CARD: [g?.links.admitCard, "ADMIT_CARD", "Admit card"], RESULT: [g?.links.result, "RESULT", "Result"], CUT_OFF: [g?.links.result, "CUT_OFF", "Cut-off"],
-    ANSWER_KEY: [answerKey, "ANSWER_KEY", "Answer key"], APPLY_ONLINE: [g?.links.apply || undefined, "APPLY", "Apply online"],
-    OFFICIAL_NOTIFICATION: [g?.links.notification, "NOTIFICATION", "Official notification"], CORRIGENDUM: [g?.links.correction, "CORRIGENDUM", "Corrigendum"],
-    OFFICIAL_WEBSITE: [g?.links.website || undefined, "WEBSITE", "Official website"],
-  };
-  const wanted = c.u.action ?? (c.kind === "EXTENSION" ? "APPLY_ONLINE" : c.kind);
-  const [url, purpose, missing] = linkFor[wanted] ?? [undefined, "UNCLEAR", ""];
-  const expired = (wanted === "ADMIT_CARD" && c.stage && lastDay(c.stage) && lastDay(c.stage)! < today)
-    || (wanted === "APPLY_ONLINE" && isPastClosing(job, now));
+  const stageEnd = c.stage ? lastDay(c.stage) : undefined;
+  const expired = ((as === "ADMIT_CARD" || as === "EXAM_CITY") && ((!!stageEnd && stageEnd < today) || (!!own.until && own.until < today)))
+    || (as === "APPLY" && isPastClosing(job, now));
   // An aggregator is never the button (as for Apply on the rest of the page).
-  if (url && !expired && !isAggregatorHost(hostOf(url))) return { action: { label: jobLink(job, url, purpose).label, url } };
-  if (linkFor[wanted] && !url && wanted !== "OFFICIAL_WEBSITE") return { noAction: `${missing} link not on this page yet: check the official website.` };
-  return {};
+  if (expired || isAggregatorHost(hostOf(url))) return {};
+  // The update's own address, when the job does not store it, is named by the update; a stored link by what it is.
+  const stored = job.type === "government" && !!job.linkPurposes?.[url];
+  const label = stored ? jobLink(job, url, as).label : announcementLink(job, c.u)?.label;
+  return label ? { action: { label, url } } : {};
 }
 
 /** A short status for an announcement's kind ("Admit card out", "Postponed"…). */

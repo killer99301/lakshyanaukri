@@ -98,6 +98,9 @@ function aboutNotice(text: string, purpose: LinkPurpose): boolean {
 
 const cityOnly = (raw: string): boolean => { const t = raw.replace(NOT_CARD, " "); return CITY.test(t) && !CARD.test(t); };
 
+/** The words name an exam city, alone or together with the admit card. */
+export const namesExamCity = (raw: string): boolean => CITY.test(raw ?? "");
+
 /** The words in an address: its path and query, readable. */
 function addressWords(url: string): string {
   try {
@@ -153,7 +156,7 @@ export function purposeOfLink(link: { type: string; label: string; url: string }
 // ─── An announcement's own link ───────────────────────────
 
 /** What an announcement is about, by its recorded kind, then its type, then its title. */
-function purposeOfNews(u: Pick<UpdateRecord, "type" | "title" | "event">): LinkPurpose {
+export function newsPurpose(u: Pick<UpdateRecord, "type" | "title" | "event">): LinkPurpose {
   const title = u.title ?? "";
   const words = purposeInWords(title);
   const kind: AnnouncementEventKind | undefined = u.event?.kind;
@@ -233,7 +236,7 @@ export function announcementLink(
 ): NamedLink | undefined {
   const url = u.sourceUrl?.trim();
   if (!url) return undefined;
-  const link = nameLink(job, url, purposeOfNews(u));
+  const link = nameLink(job, url, newsPurpose(u));
   return link.purpose === "APPLY" && opts.applicationsClosed ? { ...link, purpose: "UNCLEAR", label: linkLabel("UNCLEAR", link) } : link;
 }
 

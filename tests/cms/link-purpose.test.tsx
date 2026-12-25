@@ -113,7 +113,9 @@ test("LP06 a slip saved as an admit card is not the admit card button, nor on th
   const admit = upd("Exam city out", { event: { kind: "ADMIT_CARD", stage: STAGE.name } });
   const job = page({ links: [slip], updates: [admit] });
   assert.equal(job.type === "government" && job.links.admitCard, undefined);
-  const imp = pickImportantUpdate(job, NOW)!;
+  // News of the slip opens the slip, by its own name; news of the admit card never does (update-links.ts).
+  assert.deepEqual(pickImportantUpdate(job, NOW)!.action?.label, "Check exam city");
+  const imp = pickImportantUpdate(page({ links: [slip], updates: [{ ...admit, title: "Admit cards out" }] }), NOW)!;
   assert.equal(imp.action, undefined);
   assert.match(imp.noAction ?? "", /^Admit card link not on this page yet/);
   assert.equal(lifecycleLinksFrom([projectForPreview(record({ links: [slip] }))]).admitCards.length, 0);

@@ -353,6 +353,18 @@ export type LinkPurpose =
 /** What a job's stored links say about one address on its page. */
 export interface KnownLink { purposes: LinkPurpose[]; official: boolean }
 
+/** The link one update's button opens (lib/update-links.ts works it out; never stored). */
+export interface UpdateLink {
+  /** What the button is for. */
+  as: LinkPurpose;
+  /** The link that belongs to this update. Absent when none does, or when it is not certain which. */
+  url?: string;
+  /** An admit card or exam city link: the last day of the stage its label names. */
+  until?: string;
+  /** The job has no such link for this update yet. */
+  missing?: true;
+}
+
 // ─── Government Recruitment ─────────────────────────────
 
 export interface GovernmentRecruitment extends BaseOpportunity {
@@ -416,6 +428,8 @@ export interface GovernmentRecruitment extends BaseOpportunity {
   };
   /** CMS jobs: what the stored links say about the addresses this page shows (lib/link-purpose.ts). Worked out, never stored. */
   linkPurposes?: Record<string, KnownLink>;
+  /** CMS jobs: the link that belongs to each update, by the update's id. Worked out, never stored. */
+  updateLinks?: Record<string, UpdateLink>;
 
   ecosystem?: EcosystemLinks;
 }

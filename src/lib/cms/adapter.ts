@@ -40,6 +40,7 @@ import { isAggregatorHost } from "@/lib/public-link-labels";
 import { hostOf } from "@/lib/cms/importer/trusted-domains";
 import { feeOverlaps } from "@/lib/cms/importer/fee-table";
 import { knownLinks, purposeOfLink } from "@/lib/link-purpose";
+import { linksOfUpdates } from "@/lib/update-links";
 
 /** U5: the same portal twice (case, "www.", a trailing slash) is one portal. */
 const portalKey = (url: string) => {
@@ -212,9 +213,15 @@ export function snapshotToGovernmentRecruitment(
     admitCard:    snapshot.links.find((l) => l.type === "ADMIT_CARD" && !l.savedFrom && purposeOfLink(l) !== "EXAM_CITY")?.url,
     result:       linkByType("RESULT"),
   };
+  // Which link each update's button opens: its own, never just the first of that kind.
+  const updateLinks = linksOfUpdates({
+    organizationId: snapshot.organizationId, links: snapshot.links, updates, stages: examStages,
+    posts: ((snapshot.eligibility as CmsRecruitmentPost[] | null) ?? []).map((p) => p.post),
+  });
   // What the stored links say about the addresses this page shows, so each is named by its purpose.
   const linkPurposes = knownLinks(snapshot.links, [
     ...Object.values(links), ...downloads.map((d) => d.url), ...updates.map((u) => u.sourceUrl), ...examStages.map((s) => s.noticeUrl),
+    ...Object.values(updateLinks ?? {}).map((l) => l.url),
   ]);
 
   // ─── Assemble ────────────────────────────────────────────
@@ -282,6 +289,7 @@ export function snapshotToGovernmentRecruitment(
 
     links,
     ...(linkPurposes ? { linkPurposes } : {}),
+    ...(updateLinks ? { updateLinks } : {}),
 
     ecosystem: undefined,  // deferred: add per-record via admin UI post-migration
 
