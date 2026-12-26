@@ -52,7 +52,7 @@
     "test:importer:db": "npx tsx --tsconfig tsconfig.json tests/local-stack/importer-schema.test.ts",
     "test:importer:flow": "npx tsx --tsconfig tsconfig.json tests/local-stack/importer-flow.test.ts",
     "test:importer:pg": "npx tsx --tsconfig tsconfig.json tests/pg/importer-concurrency.test.ts",
-    "test:stack": "npx tsx --tsconfig tsconfig.json tests/local-stack/cms-workflows.test.ts",
+    "test:stack": "npx tsx --tsconfig tsconfig.json tests/local-stack/cms-workflows.test.ts && npx tsx --tsconfig tsconfig.json tests/local-stack/attention-dates.test.ts",
     "test:stack:history": "npx tsx --tsconfig tsconfig.json tests/local-stack/public-history.test.ts",
     "test:stack:db": "npx tsx --tsconfig tsconfig.json tests/local-stack/serve.ts",
     "test:stack:app": "node tests/local-stack/run-next.mjs dev",
