@@ -11,6 +11,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { suite, test, assert } from "../intelligence/suite";
 import { ReviewPanel } from "@/app/admin/cms/import/ReviewPanel";
 import { combineReading, skippedSection, type SourceReading } from "@/lib/cms/importer/extract";
+import { readFeeLines } from "@/lib/cms/importer/fee-table";
 import { LINES_NOT_READ, topicOf } from "@/lib/cms/importer/unread-lines";
 import { AI_NOT_USED } from "@/lib/cms/ai-assist";
 import type { AgeCriteria, FeeRow } from "@/types/recruitment-record";
@@ -146,6 +147,111 @@ test("A13 a category keeps its own brackets, as written", () => {
 });
 test("A12 a fee line in Hindi is not read, and is named under the fees", () => {
   assert.match(why(read(`${FEES}\nसभी महिला अभ्यर्थियों के लिए शुल्क माफ है`), "financial.feeGeneral"), /सभी महिला अभ्यर्थियों के लिए शुल्क माफ है/);
+});
+
+/** The two summary fees and the table's rows as [category, amount]. */
+const fees = (r: SourceReading) => ({ general: val(r, "financial.feeGeneral")?.value, scst: val(r, "financial.feeSCST")?.value, rows: table(r).map((x) => [x.category, x.amount]) });
+test("A14 an amount with a thousands comma is one number (the five lines of real packages, 26 Dec 2026)", () => {
+  assert.deepEqual(fees(read("Application Fee: General Rs. 1,000, SC/ST Rs. 600")), { general: 1000, scst: 600, rows: [] });
+  assert.deepEqual(fees(read("Application Fee: General Rs. 1,000, OBC (NCL)/EWS/Women Rs. 800, SC/ST/PwBD Rs. 600")).rows,
+    [["General", 1000], ["OBC (NCL)/EWS/Women", 800], ["SC/ST/PwBD", 600]]);
+  assert.deepEqual(fees(read("Application Fee: General/EWS/OBC Rs. 1,000, SC/ST/Ex-Servicemen Rs. 0")),
+    { general: 1000, scst: 0, rows: [["General/EWS/OBC", 1000], ["SC/ST/Ex-Servicemen", 0]] });
+  assert.deepEqual(fees(read("Application Fee: General/BC Rs. 1,416, SC/PwD Rs. 708")), { general: 1416, scst: 708, rows: [["General/BC", 1416], ["SC/PwD", 708]] });
+  assert.deepEqual(fees(read("Application Fee: Rs 1,000 for General, Rs 500 for SC/ST")), { general: 1000, scst: 500, rows: [] });
+});
+test("A15 every way of writing a grouped amount; digits grouped in no known way are named, never read", () => {
+  for (const [amount, n] of [["Rs. 1,000", 1000], ["Rs. 1,000/-", 1000], ["1,000/-", 1000], ["₹1,000", 1000], ["Rs 10,000", 10_000], ["Rs. 1,00,000", 100_000], ["Rs. 1,00,000/-", 100_000], ["1,00,000 rupees", 100_000], ["Rs. 1000", 1000]] as const) {
+    for (const text of [`Application Fee: General/OBC ${amount}, SC/ST/PwBD Rs. 600`, `Application Fee: General/OBC ${amount},SC/ST/PwBD Rs. 600`, `Application Fee: ${amount} for General/OBC, Rs. 600 for SC/ST/PwBD`]) {
+      assert.deepEqual(fees(read(text)), { general: n, scst: 600, rows: [] }, text);
+    }
+    assert.equal(table(read(`Application Fee: General/OBC ${amount}, Women Rs. 600`))[0]?.amount, n, amount);
+  }
+  for (const amount of ["Rs. 10,00", "Rs 600,50", "10,00/-", "1,000", "1000", "Rs. 5,00,000"]) {
+    const r = read(`Application Fee: General/OBC ${amount}, SC/ST/PwBD Rs. 600`);
+    assert.equal(val(r, "financial.feeSCST")?.value, 600, amount);
+    assert.deepEqual(readFeeLines([{ line: 1, text: `Application Fee: General/OBC ${amount}, SC/ST/PwBD Rs. 600` }]).rows.map((x) => [x.groups, x.amount]), [[["sc", "st", "pwbd"], 600]], `the table reader: ${amount}`);
+    assert.equal(val(r, "financial.feeGeneral"), undefined, amount);
+    assert.ok(isSaid({ ...r, values: [] }, `General/OBC ${amount}`), `${amount}: ${why(r)}`);
+  }
+});
+test("A16 an amount written before its groups keeps them; where it is not certain whose a group is, it is named", () => {
+  const first = read("Application Fee: Rs 1,000 for General, OBC and EWS, Rs 500 for SC, ST and PwBD");
+  assert.deepEqual(fees(first), { general: 1000, scst: 500, rows: [] });
+  assert.deepEqual(fees(read("Application Fee: Rs 1,000 for General, OBC, Rs 500 for SC/ST, women")).rows, [["General/OBC", 1000], ["SC/ST/women", 500]]);
+  for (const line of ["Rs 500 for General, OBC, SC/ST Rs 100", "General Rs 500, OBC, Rs 100 for SC/ST"]) {
+    const r = read(`Application Fee: ${line}`);
+    assert.deepEqual([val(r, "financial.feeSCST"), table(r)], [undefined, []], line);
+    assert.match(why(r), /OBC, .*no amount or plain exemption could be read/, line);
+  }
+  assert.deepEqual(fees(read("Application Fee: General, OBC, EWS Rs 500, SC, ST Rs 100")), { general: 500, scst: 100, rows: [] }, "groups first: as before");
+});
+test("A17 a tax on top or a bracket that adds up to the amount is no second fee; another price in a bracket is", () => {
+  const rbi = read("Application Fee: General/OBC/EWS Rs. 850 + 18% GST, SC/ST/PwBD Rs. 100 + 18% GST, RBI Staff Nil");
+  assert.deepEqual(fees(rbi), { general: 850, scst: 100, rows: [] });
+  assert.match(JSON.stringify(val(rbi, "financial.feeGeneral")), /before the tax the line mentions/);
+  assert.ok(isSaid({ ...rbi, values: [] }, "RBI Staff Nil"));
+  assert.deepEqual(fees(read("Application Fee: UR/EWS/OBC Rs. 1,072 (Rs. 600 + Rs. 400 + 18% GST), SC/ST/PwD/ESM Rs. 472 (Rs. 400 + 18% GST)")),
+    { general: 1072, scst: 472, rows: [["UR/EWS/OBC (Rs. 600 + Rs. 400 + 18% GST)", 1072], ["SC/ST/PwD/ESM (Rs. 400 + 18% GST)", 472]] });
+  const nhpc = read("Application Fee: General/EWS/OBC Rs. 708 (Rs. 600 plus GST), SC/ST/PwBD Rs. 0");
+  assert.equal(val(nhpc, "financial.feeGeneral")?.value, 708);
+  assert.doesNotMatch(JSON.stringify(val(nhpc, "financial.feeGeneral")?.notes), /before the tax/, "708 already has the tax in it");
+  assert.deepEqual(table(read("Application Fee: General/EWS/OBC Rs. 1,350 (Rs. 850 fee plus Rs. 500 intimation charges), SC/ST/PwBD/Women Rs. 500 (intimation charges only)")).map((x) => x.amount), [1350, 500]);
+  // The parts do not come to the amount, the bracket is another price, or the percentage is a cut: not read, and named.
+  for (const line of ["UR Rs. 300 for one post (Rs. 600 for both), Women Nil", "General Rs. 900 (Rs. 600 + Rs. 100), Women Nil", "Women Rs. 500 (50% concession), General Rs. 1,000"]) {
+    const r = read(`Application Fee: ${line}`);
+    assert.deepEqual(table(r), [], line);
+    for (const part of line.match(/\(([^)]*)\)/)!.slice(1)) assert.ok(isSaid({ ...r, values: [] }, part), `${line}: ${why(r)}`);
+  }
+});
+test("A18 the fee-table reader itself: numbers whole, groups with their own fee, no category beginning with loose digits", () => {
+  const rows = (text: string) => readFeeLines([{ line: 1, text }]);
+  assert.deepEqual(rows("Application Fee: General Rs. 1,00,000, SC/ST 1,000/-").rows.map((x) => [x.category, x.amount]), [["General", 100_000], ["SC/ST", 1000]]);
+  assert.deepEqual(rows("Application Fee: Rs 500 for General, OBC and EWS, Rs 100 for SC/ST").rows.map((x) => [x.groups, x.amount]), [[["general", "obc", "ews"], 500], [["sc", "st"], 100]]);
+  const unsure = rows("Application Fee: Rs 500 for General, OBC, SC/ST Rs 100");
+  assert.deepEqual([unsure.rows.map((x) => x.groups), unsure.problems.length], [[["general"]], 1]);
+  assert.deepEqual([rows("Application Fee: 416 SC/PwD Rs 708").rows, rows("Application Fee: 416 SC/PwD Rs 708").problems.length], [[], 1]);
+  const loose = rows("Application Fee: 000, OBC/EWS Rs 800");
+  assert.deepEqual([loose.rows.map((x) => x.category), loose.problems.length], [["OBC/EWS"], 1], "the loose digits are said, not put in a category");
+  for (const text of ["Application Fee: General Rs 600 (SC/ST exempted)", "Application Fee: Rs 1,000 for General and Rs 500 for SC/ST", "Application Fee: General Rs 750 and SC, ST Rs 500"]) {
+    const r = rows(text);
+    assert.ok(!r.rows.some((x) => x.groups.some((g) => g === "sc" || g === "st") && x.amount !== 500), `${text}: ${JSON.stringify(r.rows)}`);
+  }
+  assert.equal(rows("Application Fee: 2A/2B Rs 500").rows[0]?.category, "2A/2B", "a category's own name may begin with a digit");
+});
+
+test("A19 generated fee lines: every group gets its own fee or none, never a neighbour's", () => {
+  const SETS = [[["General"], ["SC", "ST"]], [["General", "OBC", "EWS"], ["SC", "ST", "PwBD"]], [["General"], ["OBC", "EWS", "Women"], ["SC", "ST"]], [["General", "OBC"], ["Women"], ["SC", "ST", "PwBD"]]];
+  const AMOUNTS = [["Rs. 1,000", 1000], ["Rs. 1,416/-", 1416], ["₹850", 850], ["Rs 12,500", 12_500], ["750/-", 750], ["Rs. 1,00,000", 100_000], ["Nil", 0], ["Rs. 10,00", null]] as const;
+  const key: Record<string, string> = { General: "general", OBC: "obc", EWS: "ews", SC: "sc", ST: "st", PwBD: "pwbd", Women: "women" };
+  let lines = 0, given = 0;
+  for (const set of SETS) for (let a = 0; a < AMOUNTS.length; a++) for (const glue of ["/", ", ", " and "]) for (const sep of [", ", "; ", " and ", ","]) for (const order of ["groups", "fee", "mixed"]) {
+    const fee = new Map<string, number | null>();
+    const text = "Application Fee: " + set.map((groups, i) => {
+      const [words, n] = AMOUNTS[(a + i * 3) % AMOUNTS.length];
+      for (const g of groups) fee.set(key[g], n);
+      return order === "fee" || (order === "mixed" && i % 2) ? `${words} for ${groups.join(glue)}` : `${groups.join(glue)} ${words}`;
+    }).join(sep);
+    const r = read(text);
+    lines++;
+    // A group that no offered fee holds is named in a reason or a doubt.
+    const has = (f: string) => val(r, f) !== undefined && !val(r, f)?.doubt;
+    const held = new Set([...table(r).flatMap((x) => x.groups as string[]), ...(has("financial.feeGeneral") ? ["general", "obc", "ews"] : []), ...(has("financial.feeSCST") ? ["sc", "st", "pwbd"] : [])]);
+    const reasons = `${why(r)} ${r.values.map((v) => v.doubt ?? "").join(" ")}`.toUpperCase();
+    for (const word of set.flat()) if (!held.has(key[word])) assert.ok(reasons.includes(word.toUpperCase()), `${text}: ${word} is not named: ${why(r)}`);
+    const wrong = (g: string, n: number) => fee.has(g) && fee.get(g) !== n;
+    for (const rows of [table(r), readFeeLines([{ line: 1, text }]).rows]) for (const row of rows) {
+      assert.ok(!row.groups.some((g) => wrong(g, row.amount)), `${text}: ${JSON.stringify(row)}`);
+      assert.doesNotMatch(row.category, /^\W*\d/, text);
+      given++;
+    }
+    const { general, scst } = fees(r);
+    // A value that says "OBC is not stated … check before ticking" does not claim OBC's fee, and starts unticked.
+    const doubted = (f: string) => Boolean(val(r, f)?.doubt);
+    if (general !== undefined) { given++; assert.ok(!wrong("general", general as number) && (doubted("financial.feeGeneral") || !wrong("obc", general as number)), `${text}: General / OBC ${general}`); }
+    if (scst !== undefined) { given++; assert.ok(!["sc", "st", ...(doubted("financial.feeSCST") ? [] : ["pwbd"])].some((g) => wrong(g, scst as number)), `${text}: SC / ST ${scst}`); }
+  }
+  assert.ok(lines > 1000 && given > lines, `${given} fees from ${lines} lines`);
 });
 
 suite("No silent loss B: eligibility and experience");

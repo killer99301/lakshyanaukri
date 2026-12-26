@@ -22,7 +22,7 @@
 import type { AgeCriteria, CmsRecruitmentPost, CmsSelectionInformation, SelectionStageType } from "@/types/recruitment-record";
 import { parseDatesInText } from "@/lib/cms/ai-assist";
 import { labelledFromPairs, pairsOf, readArticle } from "@/lib/cms/importer/pasted-article";
-import { readFeeLines } from "@/lib/cms/importer/fee-table";
+import { HAS_FIGURE, MONEY, TAX_RATE, amountsIn, feeComesFirst, groupsGoWith, groupsOnBothSides, readFeeLines } from "@/lib/cms/importer/fee-table";
 
 export interface LabelledValue { fieldPath: string; value: unknown; quote: string; doubt?: string; notes?: string[] }
 export interface LabelledReading {
@@ -43,7 +43,6 @@ const POST_LINE = labelled("name\\s+of\\s+(?:the\\s+)?posts?|post\\s+names?|post
 const SELECTION_LINE = labelled("selection\\s+process|selection\\s+procedure|mode\\s+of\\s+selection|selection");
 const HOW_LINE = labelled("how\\s+to\\s+apply|application\\s+procedure|procedure\\s+to\\s+apply|steps\\s+to\\s+apply");
 
-const MONEY = /(?:₹|rs\.?|inr|rupees)\s*([\d,]+)(?:\.\d+)?(?:\s*\/-)?|\b([\d,]{2,})\s*(?:\/-|rupees\b)/i;
 const EXEMPT = /\b(?:exempt(?:ed)?(?:\s+from)?|no\s+(?:application\s+|exam(?:ination)?\s+|registration\s+)?fees?|not\s+(?:be\s+)?(?:required|have|need|liable)\s+to\s+pay|need\s+not\s+pay|waived(?:\s+off)?|free\s+of\s+cost|nil)\b/i;
 /** Words that turn a fee statement round or cut it down: its amount is not read, the statement is shown instead. */
 const NOT_PLAIN = /\b(?:not|never)\s+(?:be\s+|been\s+)?(?:exempt\w*|waived)|\bno\s+(?:fee\s+)?(?:exemption|waiver)|\bpartial\w*|\bconcession\w*|\d\s*%|\bper\s*cent\b|\bhalf\b/i;
@@ -61,9 +60,10 @@ const GROUPS = {
 } as const;
 type Group = keyof typeof GROUPS;
 
+const figureOf = (m: RegExpMatchArray) => Number((m[1] ?? m[2]).replace(/,/g, ""));
 const amountOf = (s: string): number | null => {
   const m = MONEY.exec(s);
-  const n = m ? Number((m[1] ?? m[2]).replace(/,/g, "")) : NaN;
+  const n = m ? figureOf(m) : NaN;
   return Number.isInteger(n) && n >= 0 && n <= 100_000 ? n : null;
 };
 const cleanLine = (l: string) => l.replace(/\s+/g, " ").trim();
@@ -75,12 +75,30 @@ interface FeeClause {
 }
 
 const groupsIn = (s: string) => (Object.keys(GROUPS) as Group[]).filter((g) => GROUPS[g].test(s));
+/**
+ * "Rs. 1,072 (Rs. 600 + Rs. 400 + 18% GST)": a bracket right after an amount that says how the amount is made up. Only
+ * when it names no group, adds its parts with a plus, and they do come to the amount (with a tax where it names one).
+ * A bracket with another price ("Rs. 300 for one post (Rs. 600 for both)") is not one.
+ */
+function isBreakdown(before: string, inner: string): boolean {
+  const last = [...before.matchAll(new RegExp(MONEY.source, "gi"))].at(-1);
+  if (!last || before.slice(last.index + last[0].length).trim() || !/\+|\bplus\b/i.test(inner) || /[;|]/.test(inner) || namesAnyone(inner)) return false;
+  const parts = amountsIn(inner).amounts;
+  const sum = parts.reduce((a, b) => a + b, 0);
+  const rate = /\bgst\b|\btax/i.test(inner) ? Number(/(\d{1,2}(?:\.\d+)?)\s*%/.exec(inner)?.[1] ?? 28) : 0;
+  return parts.length > 0 && figureOf(last) >= sum && figureOf(last) <= Math.ceil(sum * (1 + rate / 100));
+}
+const namesAnyone = (s: string) => groupsIn(s).length > 0;
+const withoutBreakdown = (s: string) => s.replace(/\(([^()]*)\)/g, (all, inner: string, at: number) => (isBreakdown(s.slice(0, at), inner) ? " " : all));
+
 /** What a clause's fee is: an amount, 0 when it plainly says exempt, null when it says neither or not plainly. */
-function feeOf(text: string): number | null {
+function feeOf(whole: string): number | null {
+  const text = withoutBreakdown(whole).replace(TAX_RATE, " gst ");
   if (NOT_PLAIN.test(text)) return null;
   // Two amounts, or an amount and an exemption, in one clause ("General Rs 600 and SC/ST exempted"): whose is whose is not guessed.
-  const amounts = new Set([...text.matchAll(new RegExp(MONEY.source, "gi"))].map((m) => Number((m[1] ?? m[2]).replace(/,/g, ""))));
-  if (amounts.size > 1 || (EXEMPT.test(text) && [...amounts].some((n) => n > 0))) return null;
+  const { amounts, unread } = amountsIn(text);
+  if (unread || groupsOnBothSides(text, groupsIn, EXEMPT)) return null;
+  if (new Set(amounts).size > 1 || (EXEMPT.test(text) && amounts.some((n) => n > 0))) return null;
   if (!EXEMPT.test(text)) return amountOf(text);
   // "No fee will be refunded" is about refunds, not an exemption.
   return /\brefund/i.test(text) ? null : 0;
@@ -90,26 +108,38 @@ function feeOf(text: string): number | null {
 function feeClauses(statement: string, line: string): FeeClause[] {
   const says = (s: string) => EXEMPT.test(s) || amountOf(s) !== null;
   const texts: string[] = [];
+  const unsure = new Set<number>(); // clauses with a group whose fee is not certain: said, not read
   // A bracket that states a fee of its own is a statement of its own: "General Rs 600 (SC/ST exempted)" is two,
   // not one exemption for all three. Any other bracket is part of the words: "Persons with Disability (PwBD) Rs 200".
-  const unbracketed = statement.replace(/\(([^()]*)\)/g, (all, inner: string) => (says(inner) ? `; ${inner};` : /[;|]|\.\s/.test(inner) ? ` ${inner} ` : all));
+  const unbracketed = statement.replace(/\(([^()]*)\)/g, (all, inner: string, at: number) => (isBreakdown(statement.slice(0, at), inner) ? all : says(inner) ? `; ${inner};` : /[;|]|\.\s/.test(inner) ? ` ${inner} ` : all));
   // A full stop ends a statement, but not the one in "Rs. 600" or "No. 5".
-  for (const piece of unbracketed.split(/;|\||(?<!\b(?:rs|no))\.\s+|\band\b(?=\s*(?:₹|rs\.?|inr)\s*\d)|\bwhile\b|\bwhereas\b/i)) {
+  for (const piece of unbracketed.split(/;|\||(?<!\b(?:rs|no))\.\s+|\band\b(?=\s*(?:(?:₹|rs\.?|inr)\s*\d|nil\b))|\bwhile\b|\bwhereas\b/i)) {
     // A comma ends a clause only once it states a fee: "Women, SC, ST, PwBD and ESM are exempted" is one clause;
     // "Rs 500 for General, OBC and EWS" too (the groups after the comma go with the fee before it), but words that
-    // give a group something else ("women 50% concession") are a clause of their own.
+    // give a group something else ("women 50% concession") are a clause of their own. The comma in "1,000" is part of
+    // the number, never a cut.
     let open = "";
     const from = texts.length;
-    for (const part of piece.split(",")) {
+    for (const part of piece.split(/(?<!\d),|,(?!\d)/)) {
+      if (namesAnyone(open) && says(part)) {
+        const last = texts.length > from ? texts[texts.length - 1] : undefined;
+        const whose = groupsGoWith(last === undefined ? undefined : unsure.has(texts.length - 1) || feeOf(last) === null ? "unread" : feeComesFirst(last, namesAnyone), feeComesFirst(part, namesAnyone));
+        if (whose === "before") { texts[texts.length - 1] += `,${open}`; open = ""; }
+        else if (whose === "unknown") {
+          unsure.add(texts.length);
+          // "Rs 500 for women and SC, ST, PwBD Nil": the "and SC" just before is as likely the start of the next fee's groups.
+          if (last !== undefined && /\band\b/i.test(last)) unsure.add(texts.length - 1);
+        }
+      }
       open = open ? `${open},${part}` : part;
-      if (says(open)) { texts.push(open); open = ""; }
+      if (says(open) || HAS_FIGURE.test(open)) { texts.push(open); open = ""; }
     }
     if (open.trim()) { if (texts.length > from && !NOT_PLAIN.test(open)) texts[texts.length - 1] += `,${open}`; else texts.push(open); }
   }
   return texts
-    .map((text) => text.trim())
-    .filter((text) => /[\p{L}\p{N}]/u.test(text))
-    .map((text): FeeClause => ({ groups: groupsIn(text), fee: feeOf(text), text, line }))
+    .map((text, i) => ({ text: text.trim(), sure: !unsure.has(i) }))
+    .filter(({ text }) => /[\p{L}\p{N}]/u.test(text))
+    .map(({ text, sure }): FeeClause => ({ groups: groupsIn(text), fee: sure ? feeOf(text) : null, text, line }))
     .map((c, i, all) => {
       if (c.fee === null || !EXCEPT.test(c.text)) return c;
       // "All candidates Rs 500, except SC/ST Rs 250": the second clause is a plain fee of the groups it names.
@@ -127,7 +157,7 @@ const FEE_WORDS = new Set(("a an the and or of for to from by in is are be been 
   + "government govt india rules rule norms guidelines").split(" "));
 /** The words of a fee clause that no group, amount or usual fee word accounts for. */
 function beyondFee(text: string): string {
-  let rest = text;
+  let rest = text.replace(TAX_RATE, " ");
   for (const g of Object.values(GROUPS)) rest = rest.replace(new RegExp(g.source, "gi"), " ");
   rest = rest.replace(new RegExp(MONEY.source, "gi"), " ");
   return rest.split(/[^\p{L}\p{M}\p{N}%]+/u).filter((w) => w && !FEE_WORDS.has(w.toLowerCase())).join(" ");
@@ -254,7 +284,7 @@ function readFees(lines: string[], out: LabelledReading): void {
     const quote = stated[0].line;
     out.values.push({ fieldPath: field, value: fees[0], quote,
       ...(missing.length ? { doubt: `the text gives this fee for ${[...named, ...also].filter((g) => stated.some((c) => c.groups.includes(g))).map((g) => g.toUpperCase()).join("/")}; ${missing.map((g) => g === "pwbd" ? "PwBD" : g.toUpperCase()).join(" and ")} ${missing.length === 1 ? "is" : "are"} not stated, and the field is for ${label} — check before ticking` } : {}),
-      ...(/\bgst\b|\btax/i.test(quote) ? { notes: ["the fee is as written, before the tax the line mentions"] } : {}) });
+      ...(/\bgst\b|\btax/i.test(withoutBreakdown(quote)) ? { notes: ["the fee is as written, before the tax the line mentions"] } : {}) });
   };
   pick("financial.feeGeneral", "General / OBC", ["general"], ["obc", "ews"], ["obc"]);
   pick("financial.feeSCST", "SC / ST / PwBD", ["sc", "st"], ["pwbd"], ["sc", "st", "pwbd"]);

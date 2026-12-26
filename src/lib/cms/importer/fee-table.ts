@@ -16,7 +16,15 @@ import type { FeeGroup, FeeRow } from "@/types/recruitment-record";
 export interface ReadFeeRow extends FeeRow { line: number; quote: string }
 export interface FeeReading { rows: ReadFeeRow[]; consumed: number[]; problems: Array<{ line: number; message: string }> }
 
-const MONEY = /(?:₹|rs\.?|inr|rupees)\s*([\d,]+)(?:\.\d+)?(?:\s*\/-)?|\b([\d,]{2,})\s*(?:\/-|rupees\b)/i;
+// One amount, its thousands or lakh commas part of it: 1000, 1,000, 1,00,000. Digits grouped in no known way ("10,00")
+// are no amount: they are said, not guessed.
+const NUMBER = String.raw`\d{1,3}(?:,\d{2,3})*,\d{3}(?!\d|,\d)|\d+(?!\d|,\d)`;
+/** An amount of money: "Rs. 1,000", "₹600/-", "1,000/-". Its digits are group 1 or 2. Used by both fee readers. */
+export const MONEY = new RegExp(String.raw`(?:₹|rs\.?|inr|rupees)\s*(${NUMBER})(?:\.\d+)?(?:\s*\/-)?|(?<![\d.]|\d,)(?=[\d,]{2})(${NUMBER})\s*(?:\/-|rupees\b)`, "i");
+/** Words with a figure in them. When no fee can be read from it, its group must not take the next group's fee: "General Rs. 10,00, SC/ST Rs. 600". */
+export const HAS_FIGURE = /(?:₹|\brs\.?|\binr|\brupees)\s*\d|\b\d[\d,]*\d\b|\d\s*\/-/i;
+/** "+ 18% GST": a tax on top, not a cut of the fee. */
+export const TAX_RATE = /\b\d{1,2}(?:\.\d+)?\s*%\s*(?:gst|tax(?:es)?)\b|\bgst\s*(?:@|of|at)?\s*\(?\s*\d{1,2}(?:\.\d+)?\s*%\)?/gi;
 const EXEMPT = /\b(?:exempt(?:ed)?(?:\s+from\s+(?:the\s+)?(?:application\s+)?fees?)?|no\s+(?:application\s+)?fees?|not\s+required\s+to\s+pay|free(?:\s+of\s+cost)?|nil)\b/i;
 const GROUPS: Array<[FeeGroup, RegExp]> = [
   ["general", /\b(?:general|gen|ur|unreserved)\b/i],
@@ -33,8 +41,18 @@ const GROUPS: Array<[FeeGroup, RegExp]> = [
 const FEE_LABEL = /^\s*(?:[-*•]\s*)?(?:application|exam(?:ination)?|registration)?\s*fees?(?:\s+details)?(?:\s+exemption)?\s*(?:\(([^)]{2,120})\))?\s*[:：]\s*(.*)$/i;
 const clean = (s: string) => s.replace(/\s+/g, " ").trim();
 
+/** Every amount in the words, and whether a sum of money in them could not be read ("Rs. 10,00"). */
+export function amountsIn(s: string): { amounts: number[]; unread: boolean } {
+  const re = new RegExp(MONEY.source, "gi");
+  return { amounts: [...s.matchAll(re)].map((m) => Number((m[1] ?? m[2]).replace(/,/g, ""))), unread: /(?:₹|\brs\.?|\binr|\brupees)\s*\d|\d\s*\/-/i.test(s.replace(re, " ")) };
+}
+
 function amountOf(s: string): { amount: number; exempt?: boolean } | null {
   const m = MONEY.exec(s);
+  // Two amounts, or an amount and an exemption, outside brackets ("Rs 1,000 for General and Rs 500 for SC/ST"): whose is whose is not guessed.
+  const plain = s.replace(/\([^()]*\)/g, " ");
+  const { amounts, unread } = amountsIn(plain);
+  if (unread || new Set(amounts).size > 1 || (EXEMPT.test(plain) && amounts.some((n) => n > 0))) return null;
   if (m) {
     const n = Number((m[1] ?? m[2]).replace(/,/g, ""));
     if (Number.isInteger(n) && n >= 0 && n <= 100_000) return n === 0 ? { amount: 0, exempt: true } : { amount: n };
@@ -46,14 +64,49 @@ function groupsOf(s: string): FeeGroup[] {
   return GROUPS.filter(([, re]) => re.test(s)).map(([g]) => g);
 }
 
+/** Whether the fee is written before who pays it ("Rs 500 for General") or after ("General Rs 500"); null when it names no one or no fee. */
+export function feeComesFirst(s: string, namesGroup: (s: string) => boolean): boolean | null {
+  const at = MONEY.exec(s)?.index ?? EXEMPT.exec(s)?.index;
+  return at === undefined || !namesGroup(s) ? null : !namesGroup(s.slice(0, at));
+}
+/**
+ * Groups written with no fee of their own ("OBC and EWS"), between a fee before them and a fee after them. They go with
+ * the fee before when both are written fee first ("Rs 500 for General, OBC and EWS, Rs 100 for SC/ST"), and with the fee
+ * after when that is how the text is written ("General Rs 500, OBC, EWS Rs 300"). Otherwise, or when the fee before them
+ * could not be read, it is not known whose they are.
+ */
+export function groupsGoWith(before: boolean | null | undefined | "unread", after: boolean | null): "before" | "after" | "unknown" {
+  if (before === "unread") return "unknown";
+  if (after === true) return before === true ? "before" : "unknown";
+  return before === true ? "unknown" : "after";
+}
+
+/** "General Rs 750 and SC": one fee with a group before it and another after it. The later one is most likely the next fee's. */
+export function groupsOnBothSides(s: string, groups: (s: string) => string[], exempt: RegExp = EXEMPT): boolean {
+  const plain = s.replace(/\([^()]*\)/g, " ");
+  const at = MONEY.exec(plain) ?? exempt.exec(plain);
+  const before = at ? groups(plain.slice(0, at.index)).filter((g) => g !== "all") : [];
+  return before.length > 0 && groups(plain.slice(at!.index + at![0].length)).some((g) => g !== "all" && !before.includes(g));
+}
+
 /** One line's clauses: "General/EWS/OBC Rs. 750, SC/ST Nil" → two. A clause with no amount joins the next ("General, OBC and EWS: Rs 850"). */
 function clausesOf(body: string): Array<{ text: string; amount: { amount: number; exempt?: boolean } | null }> {
   const parts = body.split(/[;,]\s*(?=[A-Za-z(])|\s+\band\b\s+(?=(?:sc|st|women|female|pwbd|pwd|ews|obc|esm|ex-?servicemen)\b)/i).map(clean).filter(Boolean);
   const out: Array<{ text: string; amount: { amount: number; exempt?: boolean } | null }> = [];
   let carry = "";
   for (const p of parts) {
-    const a = amountOf(p);
+    // "General Rs 600 (SC/ST exempted)": the bracket gives other groups another fee, so the clause is not one fee.
+    const twoFees = [...p.matchAll(/\(([^()]*)\)/g)].some((m) => groupsOf(m[1]).length > 0 && (MONEY.test(m[1]) || EXEMPT.test(m[1])));
+    const a = twoFees || (!EXCEPT.test(p) && groupsOnBothSides(p, groupsOf)) ? null : amountOf(p);
+    if (!a && (HAS_FIGURE.test(p) || EXEMPT.test(p))) { out.push({ text: carry ? `${carry}, ${p}` : p, amount: null }); carry = ""; continue; }
     if (!a) { carry = carry ? `${carry}, ${p}` : p; continue; }
+    if (carry && groupsOf(carry).length > 0) {
+      const names = (s: string) => groupsOf(s).length > 0;
+      const last = out[out.length - 1];
+      const whose = groupsGoWith(last && (last.amount ? feeComesFirst(last.text, names) : "unread"), feeComesFirst(p, names));
+      if (whose === "before") { last.text += `, ${carry}`; carry = ""; }
+      else if (whose === "unknown") { out.push({ text: `${carry}, ${p}`, amount: null }); carry = ""; continue; }
+    }
     out.push({ text: carry ? `${carry}, ${p}` : p, amount: a });
     carry = "";
   }
@@ -64,6 +117,9 @@ function clausesOf(body: string): Array<{ text: string; amount: { amount: number
 /** The categories as written: the clause without its amount ("General/EWS/OBC Rs. 750" → "General/EWS/OBC"). */
 const categoryText = (clause: string) => clean(clause.replace(MONEY, "").replace(/\b(?:exempt(?:ed)?(?:\s+from\s+(?:the\s+)?(?:application\s+)?fees?)?|nil)\b/gi, "")
   .replace(/\b(?:candidates?|applicants?|category|categories|fee|fees|is|are|for)\b/gi, "").replace(/[:\-–—=]+\s*$/, "").replace(/^[:\-–—]+/, "")) || clean(clause);
+
+/** A category that begins with a bare number is the rest of a figure cut in two, not a group. "2A/2B" and "1. General" are not. */
+const LEFTOVER_DIGITS = /^\W*(?!\d{1,2}[.)]\s)(?:\d{2,}\b|\d\b(?!\s*-\s*[A-Za-z]\b))/;
 
 // U5 correction: an exception only when the notice states one. "except", "excluding", "other than", "apart from".
 const EXCEPT = /\b(?:except|excluding|other\s+than|apart\s+from)\b/i;
@@ -127,6 +183,7 @@ export function readFeeLines(lines: Array<{ line: number; text: string }>): FeeR
         groups = groupsOf(c.text);
         category = groups.length === 1 && groups[0] === "all" ? "All candidates" : categoryText(c.text);
       }
+      if (LEFTOVER_DIGITS.test(category)) { out.problems.push({ line, message: `“${c.text}” begins with a loose number, so its category is not certain` }); continue; }
       const row: ReadFeeRow = { line, quote: raw, category, groups: groups.length ? groups : ["other"], amount: c.amount.amount,
         ...(c.amount.exempt ? { exempt: true } : {}), ...(post ? { post } : {}), ...residual,
         ...(groups.length ? {} : { note: "the categories are kept as written; they are not ones the CMS knows" }) };
