@@ -14,98 +14,100 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const baseUrl = siteConfig.url;
   const opportunities = await getAllVerifiedOpportunitiesWithCMS();
 
-  // Dynamic job pages
-  const jobUrls: MetadataRoute.Sitemap = opportunities.map((job) => ({
-    url: `${baseUrl}/jobs/${job.slug}`,
-    lastModified: new Date(job.provenance.pageUpdatedAt || job.provenance.lastVerifiedAt || new Date()),
-    changeFrequency: "daily",
-    priority: 0.8,
-  }));
+  // A date is given only when it is known. Google reads lastmod only while it proves true, and "now" on every
+  // request never was (audit, 29 Dec 2026).
+  const changedAt = (job: (typeof opportunities)[number]) => job.provenance.pageUpdatedAt || job.provenance.lastVerifiedAt;
 
-  // Static directory and tool pages
+  // Dynamic job pages
+  const jobUrls: MetadataRoute.Sitemap = opportunities.map((job) => {
+    const changed = changedAt(job);
+    return {
+      url: `${baseUrl}/jobs/${job.slug}`,
+      ...(changed ? { lastModified: new Date(changed) } : {}),
+      changeFrequency: "daily",
+      priority: 0.8,
+    };
+  });
+
+  // The home page, the job list and Latest updates change whenever a job is published.
+  const times = opportunities.map((job) => Date.parse(changedAt(job) ?? "")).filter((t) => !Number.isNaN(t));
+  const latestJob = times.length > 0 ? { lastModified: new Date(Math.max(...times)) } : {};
+
+  // Static directory and tool pages: no date, because none is recorded for them.
   const staticUrls: MetadataRoute.Sitemap = [
     {
       url: baseUrl,
-      lastModified: new Date(),
+      ...latestJob,
       changeFrequency: "daily",
       priority: 1.0,
     },
     {
       url: `${baseUrl}/jobs`,
-      lastModified: new Date(),
+      ...latestJob,
       changeFrequency: "daily",
       priority: 0.9,
     },
     {
       url: `${baseUrl}/exams`,
-      lastModified: new Date(),
       changeFrequency: "weekly",
       priority: 0.8,
     },
     {
       url: `${baseUrl}/eligibility`,
-      lastModified: new Date(),
       changeFrequency: "daily",
       priority: 0.8,
     },
     {
       url: `${baseUrl}/tools`,
-      lastModified: new Date(),
       changeFrequency: "monthly",
       priority: 0.6,
     },
     {
       url: `${baseUrl}/tools/photo-signature`,
-      lastModified: new Date(),
       changeFrequency: "monthly",
       priority: 0.6,
     },
     ...PDF_TOOLS.map((t) => ({
       url: `${baseUrl}${t.href}`,
-      lastModified: new Date(),
       changeFrequency: "monthly" as const,
       priority: 0.6,
     })),
     {
       // R3: the Latest updates archive (page 1; filtered views are not listed).
       url: `${baseUrl}/updates`,
-      lastModified: new Date(),
+      ...latestJob,
       changeFrequency: "daily",
       priority: 0.8,
     },
     {
       url: `${baseUrl}/results`,
-      lastModified: new Date(),
       changeFrequency: "daily",
       priority: 0.8,
     },
     {
       url: `${baseUrl}/admit-cards`,
-      lastModified: new Date(),
       changeFrequency: "daily",
       priority: 0.8,
     },
     {
       url: `${baseUrl}/answer-keys`,
-      lastModified: new Date(),
       changeFrequency: "daily",
       priority: 0.8,
     },
     {
       url: `${baseUrl}/companies`,
-      lastModified: new Date(),
       changeFrequency: "weekly",
       priority: 0.7,
     },
     {
       url: `${baseUrl}/privacy`,
-      lastModified: new Date(),
+      lastModified: new Date("2026-08-21"), // as printed on the page
       changeFrequency: "yearly",
       priority: 0.3,
     },
     {
       url: `${baseUrl}/terms`,
-      lastModified: new Date(),
+      lastModified: new Date("2026-11-16"), // as printed on the page
       changeFrequency: "yearly",
       priority: 0.3,
     },
