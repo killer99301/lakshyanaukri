@@ -5,6 +5,7 @@ import { siteConfig } from "@/config/site";
 import { getAllVerifiedOpportunitiesWithCMS, getPublishedCmsOpportunities } from "@/lib/repository";
 import { buildFeed, importantNow } from "@/lib/updates-feed";
 import { getLifecycleLinks } from "@/lib/cms/lifecycle-links";
+import { toListJobs } from "@/lib/list-job";
 import HomePageClient from "./HomePageClient";
 
 export const metadata: Metadata = {
@@ -50,5 +51,5 @@ export default async function HomePage() {
   const now = new Date();
   const important = importantNow(cmsJobs, buildFeed(cmsJobs, now), now);
   // Open/closed is worked out on India's date: the layout's TodayProvider gives the page's own date while it hydrates.
-  return <HomePageClient opportunities={opportunities} lifecycleLinks={lifecycleLinks} importantNow={important} />;
+  return <HomePageClient opportunities={toListJobs(opportunities)} lifecycleLinks={lifecycleLinks} importantNow={important} />;
 }

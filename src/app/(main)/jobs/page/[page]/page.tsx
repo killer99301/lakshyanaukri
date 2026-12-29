@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound, permanentRedirect } from "next/navigation";
 import { getAllVerifiedOpportunitiesWithCMS } from "@/lib/repository";
 import { jobsPageCount, parseJobsPageParam } from "@/lib/jobs-pages";
+import { toListJobs } from "@/lib/list-job";
 import JobsPageClient from "../../JobsPageClient";
 
 // SEO-1 (Nov 2026): page n of the full job list (/jobs is page 1), drawn on the server with its ten jobs as plain
@@ -38,5 +39,5 @@ export default async function JobsListPage({ params }: JobsListPageProps) {
   if (n === 1) permanentRedirect("/jobs");
   const opportunities = await getAllVerifiedOpportunitiesWithCMS();
   if (n > jobsPageCount(opportunities.length)) notFound();
-  return <JobsPageClient opportunities={opportunities} basePage={n} />;
+  return <JobsPageClient opportunities={toListJobs(opportunities)} basePage={n} />;
 }

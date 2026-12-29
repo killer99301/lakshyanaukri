@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { getAllVerifiedOpportunitiesWithCMS } from "@/lib/repository";
+import { toListJobs } from "@/lib/list-job";
 import JobsPageClient from "./JobsPageClient";
 
 export const metadata: Metadata = {
@@ -13,5 +14,5 @@ export const metadata: Metadata = {
 
 export default async function JobsPage() {
   const opportunities = await getAllVerifiedOpportunitiesWithCMS();
-  return <JobsPageClient opportunities={opportunities} />;
+  return <JobsPageClient opportunities={toListJobs(opportunities)} />;
 }
